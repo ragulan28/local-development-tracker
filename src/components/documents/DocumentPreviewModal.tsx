@@ -81,7 +81,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
     try {
       await apiDownloadFile(
         `/api/documents/${doc.id}/download?format=${format}`,
-        `NPP_Document_v${doc.version}.${format.toLowerCase()}`
+        `GramaVoice_Document_v${doc.version}.${format.toLowerCase()}`
       );
     } catch (err) {
       setFeedback({
@@ -142,7 +142,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
           </style>
         </head>
         <body>
-          <div class="brand">NPP Development AI</div>
+          <div class="brand">GramaVoice</div>
           <h1>${escapedTitle}</h1>
           <div class="meta">${templateLabel} &middot; v${doc.version} &middot; ${doc.language.toUpperCase()} &middot; ${new Date(
       doc.createdAt

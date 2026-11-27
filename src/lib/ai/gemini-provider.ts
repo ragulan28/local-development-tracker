@@ -1,6 +1,6 @@
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import { z } from 'zod';
-import { LanguageCode, projectCategories, RoleCode } from '../validation/schemas.ts';
+import { type LanguageCode, projectCategories, type RoleCode } from '../validation/schemas.ts';
 
 let _aiClient: GoogleGenAI | null = null;
 let _aiBetaClient: GoogleGenAI | null = null;
@@ -421,7 +421,7 @@ export async function processUniversalAssistantTurn(
   }
 
   const systemInstruction = [
-    'You are the NPP Development AI assistant for Sri Lanka grassroots development planning.',
+    'You are the GramaVoice assistant for Sri Lanka grassroots development planning.',
     'Core Rules:',
     '1. Always reply in the user language (Tamil, Sinhala, or English). Default to preferredLanguage if unclear.',
     '2. Classify user intent accurately: PROPOSAL_INTAKE, PROJECT_QA, DOCUMENT_REQUEST, or WORKFLOW_GUIDANCE.',
@@ -577,7 +577,7 @@ export async function draftDocumentNarrative(params: {
   if (!aiClient) {
     return {
       executiveNarrative:
-        'Prepared from verified structured records in NPP Development AI. Please review source facts and missing technical items prior to official submission.',
+        'Prepared from verified structured records in GramaVoice. Please review source facts and missing technical items prior to official submission.',
       formalClosing: 'Respectfully submitted for your kind review and consideration.',
     };
   }

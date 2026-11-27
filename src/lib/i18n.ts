@@ -97,7 +97,7 @@ export function labelOf(
 
 export const TRANSLATIONS = {
   en: {
-    appName: 'NPP Development AI',
+    appName: 'GramaVoice',
     appSubtitle: 'Grassroots Community Development Planning',
     signIn: 'Sign In',
     signOut: 'Sign Out',
@@ -422,7 +422,7 @@ export const TRANSLATIONS = {
     },
   },
   ta: {
-    appName: 'NPP Development AI',
+    appName: 'GramaVoice',
     appSubtitle: 'அடித்தள சமூக அபிவிருத்தி திட்டமிடல்',
     signIn: 'உள்நுழைக',
     signOut: 'வெளியேறு',
@@ -747,7 +747,7 @@ export const TRANSLATIONS = {
     },
   },
   si: {
-    appName: 'NPP Development AI',
+    appName: 'GramaVoice',
     appSubtitle: 'බිම් මට්ටමේ ප්‍රජා සංවර්ධන සැලසුම් වේදිකාව',
     signIn: 'පිවිසෙන්න',
     signOut: 'ඉවත් වන්න',

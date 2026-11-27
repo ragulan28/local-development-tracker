@@ -1,4 +1,4 @@
-import { Router, Request, Response } from 'express';
+import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import {
   appointAlternatePresidentSchema,
@@ -13,7 +13,7 @@ import {
   verificationDecisionSchema,
 } from '../lib/validation/schemas.ts';
 import { hashPassword } from '../lib/auth/password.ts';
-import { AuthRequest, getClientIp, requireAuth } from '../middleware/auth.ts';
+import { type AuthRequest, getClientIp, requireAuth } from '../middleware/auth.ts';
 import { listRecentAuditLogs } from '../modules/audit/audit.service.ts';
 import {
   loginWithFirebaseToken,

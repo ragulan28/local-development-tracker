@@ -1,5 +1,5 @@
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
-import { LanguageCode } from '../validation/schemas.ts';
+import type { LanguageCode } from '../validation/schemas.ts';
 
 export type MultilingualTranslations = Partial<Record<LanguageCode, Record<string, string>>>;
 

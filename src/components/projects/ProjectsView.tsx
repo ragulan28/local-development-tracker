@@ -424,7 +424,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
           templateKey: statusFilter === 'VERIFIED' ? 'VERIFIED_PROJECTS_REPORT' : 'DIVISIONAL_PLAN',
           filters: activeFiltersPayload,
         },
-        `NPP_Filtered_Projects.${format.toLowerCase()}`
+        `GramaVoice_Filtered_Projects.${format.toLowerCase()}`
       );
       setBanner({
         type: 'success',

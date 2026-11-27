@@ -18,20 +18,20 @@ import {
 } from '../../db/schema.ts';
 import {
   mergeLanguageTranslations,
-  MultilingualTranslations,
+  type MultilingualTranslations,
   pickLocalizedText,
   translateFieldsToAllLanguages,
   translateFlatMapToLanguage,
 } from '../../lib/ai/translation.service.ts';
 import {
-  ActiveRoleAssignment,
+  type ActiveRoleAssignment,
   canApproveProjectChange,
   canEditProject,
   canSubmitProposal,
   canVerifyProject,
   canViewProjectInScope,
 } from '../../lib/permissions/policy.ts';
-import { LanguageCode } from '../../lib/validation/schemas.ts';
+import type { LanguageCode } from '../../lib/validation/schemas.ts';
 import { recordAuditLog } from '../audit/audit.service.ts';
 
 const UPLOADS_DIR = path.resolve(process.cwd(), 'data', 'uploads');

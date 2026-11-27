@@ -18,17 +18,17 @@ import PDFDocument from 'pdfkit';
 import { db } from '../../db/index.ts';
 import { generatedDocuments } from '../../db/schema.ts';
 import {
-  DocumentFormat,
-  DocumentTemplateKey,
+  type DocumentFormat,
+  type DocumentTemplateKey,
   draftDocumentNarrative,
 } from '../../lib/ai/gemini-provider.ts';
-import { ActiveRoleAssignment } from '../../lib/permissions/policy.ts';
-import { LanguageCode } from '../../lib/validation/schemas.ts';
+import type { ActiveRoleAssignment } from '../../lib/permissions/policy.ts';
+import type { LanguageCode } from '../../lib/validation/schemas.ts';
 import { recordAuditLog } from '../audit/audit.service.ts';
 import {
   applyProjectFilters,
   listScopedProjects,
-  ProjectFilterCriteria,
+  type ProjectFilterCriteria,
 } from '../projects/projects.service.ts';
 
 export const DOCUMENT_TEMPLATE_LABELS: Record<
@@ -76,7 +76,7 @@ function sanitizeFilename(input: string): string {
   return input
     .replace(/[^a-zA-Z0-9_-]+/g, '_')
     .replace(/^_+|_+$/g, '')
-    .slice(0, 64) || 'NPP_Document';
+    .slice(0, 64) || 'GramaVoice_Document';
 }
 
 function getScopeLabel(assignments: ActiveRoleAssignment[]): string {
@@ -214,7 +214,7 @@ export async function generateStructuredDocument(params: {
 
   let narrative = {
     executiveNarrative:
-      'This document has been compiled from authorized structured records in the NPP Development AI platform. All facts and assumptions are preserved from their original community submissions.',
+      'This document has been compiled from authorized structured records in the GramaVoice platform. All facts and assumptions are preserved from their original community submissions.',
     formalClosing: 'Respectfully submitted for official review and consideration.',
   };
 
@@ -321,7 +321,7 @@ export async function generateStructuredDocument(params: {
           .join('\n\n');
 
   const contentSnapshot = [
-    `NPP DEVELOPMENT AI — OFFICIAL PLANNING DOCUMENT`,
+    `GRAMAVOICE — OFFICIAL PLANNING DOCUMENT`,
     `Document Type: ${templateTitle}`,
     `Date: ${dateStr}`,
     `Geographic Scope: ${scopeLabel}`,
@@ -578,10 +578,10 @@ export async function exportDocumentBinary(params: {
   if (format === 'DOCX') {
     const paragraphs = doc.contentSnapshot.split('\n').map((line) => {
       const trimmed = line.trim();
-      if (/^[1-4]\.\s+[A-Z]/.test(trimmed) || trimmed.startsWith('NPP DEVELOPMENT AI')) {
+      if (/^[1-4]\.\s+[A-Z]/.test(trimmed) || trimmed.startsWith('GRAMAVOICE') || trimmed.startsWith('NPP DEVELOPMENT AI')) {
         return new Paragraph({
           text: trimmed,
-          heading: trimmed.startsWith('NPP') ? HeadingLevel.HEADING_1 : HeadingLevel.HEADING_2,
+          heading: trimmed.startsWith('GRAMAVOICE') || trimmed.startsWith('NPP') ? HeadingLevel.HEADING_1 : HeadingLevel.HEADING_2,
           spacing: { before: 200, after: 100 },
         });
       }
@@ -643,7 +643,7 @@ export async function exportDocumentBinary(params: {
 
   if (format === 'XLSX') {
     const workbook = new ExcelJS.Workbook();
-    workbook.creator = 'NPP Development AI';
+    workbook.creator = 'GramaVoice';
     workbook.created = new Date();
 
     const summarySheet = workbook.addWorksheet('Document Summary');
@@ -844,7 +844,7 @@ export async function exportDocumentBinary(params: {
       });
     };
 
-    renderMixedLine('NPP Development AI', {
+    renderMixedLine('GramaVoice', {
       fontSize: 16,
       color: '#9F1239',
       bold: true,
@@ -876,7 +876,7 @@ export async function exportDocumentBinary(params: {
         continue;
       }
       const isSectionHeading =
-        /^[1-4]\.\s+/.test(trimmed) || trimmed.startsWith('NPP DEVELOPMENT AI');
+        /^[1-4]\.\s+/.test(trimmed) || trimmed.startsWith('GRAMAVOICE') || trimmed.startsWith('NPP DEVELOPMENT AI');
       if (isSectionHeading) {
         pdf.moveDown(0.3);
         renderMixedLine(trimmed, {

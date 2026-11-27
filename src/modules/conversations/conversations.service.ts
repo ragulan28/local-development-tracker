@@ -10,20 +10,20 @@ import {
   projectSubmissions,
 } from '../../db/schema.ts';
 import {
-  CompactProjectContext,
+  type CompactProjectContext,
   processUniversalAssistantTurn,
 } from '../../lib/ai/gemini-provider.ts';
 import { translateFieldsToAllLanguages } from '../../lib/ai/translation.service.ts';
 import {
-  ActiveRoleAssignment,
+  type ActiveRoleAssignment,
   canSubmitProposal,
 } from '../../lib/permissions/policy.ts';
-import { LanguageCode } from '../../lib/validation/schemas.ts';
+import type { LanguageCode } from '../../lib/validation/schemas.ts';
 import { recordAuditLog } from '../audit/audit.service.ts';
 import { generateStructuredDocument } from '../documents/documents.service.ts';
 import {
   listScopedProjects,
-  ResolvedHierarchyAddress,
+  type ResolvedHierarchyAddress,
   resolveHierarchyFromLineage,
 } from '../projects/projects.service.ts';
 import { listScopedUsers } from '../users/users.service.ts';
@@ -109,8 +109,8 @@ export async function getOrCreateActiveConversation(
 
   const welcomeByLang: Record<LanguageCode, string> = {
     en: canPropose
-      ? `Welcome to NPP Development AI (${scopeUnit.label}). You can describe a new community need, ask questions about projects in your Vaddara, or request a document in PDF, DOCX, or XLSX format.`
-      : `Welcome to NPP Development AI (${scopeUnit.label}). Ask questions about projects in your authorized scope, request formatted reports or official letters (PDF, DOCX, XLSX), or get guidance on your governance tasks.`,
+      ? `Welcome to GramaVoice (${scopeUnit.label}). You can describe a new community need, ask questions about projects in your Vaddara, or request a document in PDF, DOCX, or XLSX format.`
+      : `Welcome to GramaVoice (${scopeUnit.label}). Ask questions about projects in your authorized scope, request formatted reports or official letters (PDF, DOCX, XLSX), or get guidance on your governance tasks.`,
     ta: canPropose
       ? `வணக்கம் (${scopeUnit.label}). புதிய சமூக அபிவிருத்தி தேவையை பதிவு செய்யலாம், வட்டார திட்டங்களைப் பற்றி கேள்வி கேட்கலாம், அல்லது PDF, DOCX, XLSX வடிவங்களில் ஆவணங்களை உருவாக்கலாம்.`
       : `வணக்கம் (${scopeUnit.label}). உங்கள் அதிகார வரம்பிலுள்ள திட்டங்களைப் பற்றி கேள்விகள் கேட்கலாம், PDF / DOCX / XLSX அறிக்கைகள் மற்றும் கடிதங்களை உருவாக்கலாம்.`,

@@ -2,9 +2,9 @@ import { and, asc, eq } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import { geographicUnits, roles, userRoleAssignments, users } from '../../db/schema.ts';
 import {
-  ActiveRoleAssignment,
+  type ActiveRoleAssignment,
   canAppointAlternatePresident,
-  GeoLevel,
+  type GeoLevel,
   isWithinGeographicScope,
 } from '../../lib/permissions/policy.ts';
 import { recordAuditLog } from '../audit/audit.service.ts';

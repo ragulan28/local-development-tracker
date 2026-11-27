@@ -474,7 +474,7 @@ export const BoardMemberChat: React.FC<BoardMemberChatProps> = ({
     try {
       await apiDownloadFile(
         `/api/documents/${docId}/download?format=${format}`,
-        `NPP_Document_v${version}.${format.toLowerCase()}`
+        `GramaVoice_Document_v${version}.${format.toLowerCase()}`
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : `Could not download ${format} file.`);

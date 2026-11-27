@@ -3,13 +3,13 @@ import { db } from '../../db/index.ts';
 import { geographicUnits, roles, userRoleAssignments, users } from '../../db/schema.ts';
 import { hashPassword } from '../../lib/auth/password.ts';
 import {
-  ActiveRoleAssignment,
+  type ActiveRoleAssignment,
   canCreateOrAssignRole,
   canManageUserAccount,
-  GeoLevel,
+  type GeoLevel,
   isWithinGeographicScope,
 } from '../../lib/permissions/policy.ts';
-import { LanguageCode, RoleCode } from '../../lib/validation/schemas.ts';
+import type { LanguageCode, RoleCode } from '../../lib/validation/schemas.ts';
 import { recordAuditLog } from '../audit/audit.service.ts';
 import { loadUserProfileWithAssignments } from '../authentication/auth.service.ts';
 

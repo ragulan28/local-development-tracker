@@ -1,7 +1,7 @@
-import { Request, Response, NextFunction } from 'express';
+import type { Request, Response, NextFunction } from 'express';
 import { verifySessionToken } from '../lib/auth/jwt.ts';
 import {
-  AuthenticatedUserProfile,
+  type AuthenticatedUserProfile,
   loadUserProfileWithAssignments,
 } from '../modules/authentication/auth.service.ts';
 

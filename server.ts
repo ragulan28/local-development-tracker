@@ -11,7 +11,7 @@ const __dirname = path.dirname(__filename);
 
 async function startServer() {
   const app = express();
-  const PORT = 3000;
+  const PORT = Number(process.env.PORT) || 3000;
 
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '12mb' }));
@@ -53,7 +53,7 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`NPP Development AI server listening on http://0.0.0.0:${PORT}`);
+    console.log(`GramaVoice server listening on http://0.0.0.0:${PORT}`);
   });
 }
 

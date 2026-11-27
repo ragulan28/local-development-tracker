@@ -15,8 +15,8 @@ export default defineConfig(() => {
         includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png'],
         manifest: {
           id: '/',
-          name: 'NPP Development AI',
-          short_name: 'NPP Dev AI',
+          name: 'GramaVoice',
+          short_name: 'GramaVoice',
           description:
             'Multilingual grassroots community development planning and proposal governance platform for Sri Lanka.',
           theme_color: '#9F1239',

@@ -1,4 +1,4 @@
-import { RoleCode } from '../validation/schemas.ts';
+import type { RoleCode } from '../validation/schemas.ts';
 
 export type GeoLevel = 'COUNTRY' | 'PROVINCE' | 'DISTRICT' | 'DIVISION' | 'VADDARA';
 

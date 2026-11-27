@@ -11,11 +11,11 @@ import { verifyPassword } from '../../lib/auth/password.ts';
 import { revokeSessionToken, signSessionToken } from '../../lib/auth/jwt.ts';
 import { adminAuth } from '../../lib/firebase-admin.ts';
 import {
-  ActiveRoleAssignment,
-  GeoLevel,
+  type ActiveRoleAssignment,
+  type GeoLevel,
   getAuthorizedNavigation,
 } from '../../lib/permissions/policy.ts';
-import { LanguageCode, RoleCode } from '../../lib/validation/schemas.ts';
+import type { LanguageCode, RoleCode } from '../../lib/validation/schemas.ts';
 import { recordAuditLog } from '../audit/audit.service.ts';
 
 const MAX_FAILED_ATTEMPTS = 8;
@@ -268,8 +268,8 @@ export async function loginWithFirebaseToken(
       succeeded: false,
     });
     const detail = verifiedPhone
-      ? `No pre-authorized NPP account is registered for ${verifiedPhone}. Public self-registration is disabled; contact your authorized coordinator.`
-      : 'No pre-authorized NPP account is linked to this credential. Public self-registration is disabled; contact your authorized coordinator.';
+      ? `No pre-authorized GramaVoice account is registered for ${verifiedPhone}. Public self-registration is disabled; contact your authorized coordinator.`
+      : 'No pre-authorized GramaVoice account is linked to this credential. Public self-registration is disabled; contact your authorized coordinator.';
     throw Object.assign(new Error(detail), { statusCode: 403 });
   }
 
