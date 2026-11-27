@@ -1,0 +1,556 @@
+import { Router, Request, Response } from 'express';
+import { z } from 'zod';
+import {
+  appointAlternatePresidentSchema,
+  assignAdditionalRoleSchema,
+  createUserSchema,
+  languageSchema,
+  loginSchema,
+  phoneSchema,
+  resetPasswordSchema,
+  updateUserStatusSchema,
+  verificationDecisionSchema,
+} from '../lib/validation/schemas.ts';
+import { hashPassword } from '../lib/auth/password.ts';
+import { AuthRequest, getClientIp, requireAuth } from '../middleware/auth.ts';
+import { listRecentAuditLogs } from '../modules/audit/audit.service.ts';
+import {
+  loginWithFirebaseToken,
+  loginWithPhoneAndPassword,
+  logoutSession,
+  updateOwnProfileCredentials,
+  updateUserLanguage,
+} from '../modules/authentication/auth.service.ts';
+import {
+  confirmDraftAsProject,
+  getOrCreateActiveConversation,
+  sendConversationMessage,
+} from '../modules/conversations/conversations.service.ts';
+import {
+  documentFormats,
+  documentTemplateKeys,
+  isGeminiConfigured,
+  synthesizeSpeechAudio,
+  transcribeVoiceAudio,
+} from '../lib/ai/gemini-provider.ts';
+import {
+  exportDocumentBinary,
+  generateStructuredDocument,
+  listUserDocuments,
+  reviseGeneratedDocument,
+} from '../modules/documents/documents.service.ts';
+import {
+  appointAlternateVaddaraPresident,
+  listRolesCatalog,
+  listScopedGeographicUnits,
+} from '../modules/organizational-hierarchy/hierarchy.service.ts';
+import {
+  listScopedProjects,
+  recordFormalVerificationDecision,
+  updateProjectDetails,
+} from '../modules/projects/projects.service.ts';
+import {
+  adminResetUserPassword,
+  assignAdditionalRoleToUser,
+  createDelegatedUser,
+  listScopedUsers,
+  toggleUserActiveStatus,
+} from '../modules/users/users.service.ts';
+import { DEMO_ACCOUNTS_METADATA, ensureDemoDataSeeded } from '../db/seed.ts';
+
+export const apiRouter = Router();
+
+function sendError(res: Response, error: unknown, fallback = 'Request failed.') {
+  if (error instanceof z.ZodError) {
+    return res.status(400).json({
+      error: error.issues[0]?.message || 'Validation error.',
+      issues: error.issues,
+    });
+  }
+  const errObj = error as { statusCode?: number; message?: string };
+  const status = typeof errObj?.statusCode === 'number' ? errObj.statusCode : 500;
+  const message = status < 500 ? errObj.message || fallback : fallback;
+  if (status >= 500) {
+    console.error('API route error:', error);
+  }
+  return res.status(status).json({ error: message });
+}
+
+// Ensure demo dataset exists on first API call (no eager startup probes)
+apiRouter.use(async (_req, res, next) => {
+  try {
+    await ensureDemoDataSeeded();
+    next();
+  } catch (error) {
+    sendError(res, error, 'Database is currently unavailable. Please try again shortly.');
+  }
+});
+
+// Public demo account directory (clearly labelled development demo accounts, no secrets returned)
+apiRouter.get('/auth/demo-directory', (_req: Request, res: Response) => {
+  res.json({
+    isDemoEnvironment: true,
+    demoPasswordHint: 'NppDemo#2026',
+    accounts: DEMO_ACCOUNTS_METADATA,
+  });
+});
+
+// Phone + Password Login (No public registration)
+apiRouter.post('/auth/login', async (req: Request, res: Response) => {
+  try {
+    const parsed = loginSchema.parse(req.body);
+    const result = await loginWithPhoneAndPassword(
+      parsed.phoneNumber,
+      parsed.password,
+      getClientIp(req)
+    );
+    res.json(result);
+  } catch (error) {
+    sendError(res, error, 'Sign-in failed.');
+  }
+});
+
+// Optional Firebase Google Sign-In bridge (maps ONLY to pre-authorized accounts)
+apiRouter.post('/auth/firebase-login', async (req: Request, res: Response) => {
+  try {
+    const { idToken } = z.object({ idToken: z.string().min(10) }).parse(req.body);
+    const result = await loginWithFirebaseToken(idToken, getClientIp(req));
+    res.json(result);
+  } catch (error) {
+    sendError(res, error, 'Google sign-in failed.');
+  }
+});
+
+apiRouter.post('/auth/logout', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    if (req.authUser && req.tokenJti) {
+      await logoutSession(req.authUser.id, req.tokenJti, req.tokenExp, getClientIp(req));
+    }
+    res.json({ success: true });
+  } catch (error) {
+    sendError(res, error, 'Logout failed.');
+  }
+});
+
+apiRouter.get('/auth/me', requireAuth, (req: AuthRequest, res: Response) => {
+  res.json({ user: req.authUser });
+});
+
+apiRouter.patch('/auth/language', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const { preferredLanguage } = z.object({ preferredLanguage: languageSchema }).parse(req.body);
+    const updated = await updateUserLanguage(req.authUser!.id, preferredLanguage);
+    res.json({ user: updated });
+  } catch (error) {
+    sendError(res, error, 'Could not update preferred language.');
+  }
+});
+
+apiRouter.patch('/auth/profile', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const parsed = z
+      .object({
+        fullName: z.string().trim().min(2).max(120).optional(),
+        phoneNumber: phoneSchema.optional(),
+        newPassword: z.string().min(8, 'Password must be at least 8 characters').max(128).optional(),
+      })
+      .parse(req.body);
+
+    const updated = await updateOwnProfileCredentials({
+      userId: req.authUser!.id,
+      fullName: parsed.fullName,
+      phoneNumber: parsed.phoneNumber,
+      newPasswordHash: parsed.newPassword ? hashPassword(parsed.newPassword) : undefined,
+      ipAddress: getClientIp(req),
+    });
+    res.json({ user: updated });
+  } catch (error) {
+    sendError(res, error, 'Could not update profile credentials.');
+  }
+});
+
+// Organizational Hierarchy & Roles
+apiRouter.get('/hierarchy/units', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const [units, rolesCatalog] = await Promise.all([
+      listScopedGeographicUnits(req.authUser!.assignments),
+      listRolesCatalog(),
+    ]);
+    res.json({ units, roles: rolesCatalog });
+  } catch (error) {
+    sendError(res, error, 'Failed to load organizational hierarchy.');
+  }
+});
+
+apiRouter.post(
+  '/hierarchy/alternate-president',
+  requireAuth,
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const parsed = appointAlternatePresidentSchema.parse(req.body);
+      const appointment = await appointAlternateVaddaraPresident({
+        actorUserId: req.authUser!.id,
+        actorAssignments: req.authUser!.assignments,
+        targetUserId: parsed.userId,
+        vaddaraId: parsed.vaddaraId,
+        reason: parsed.reason,
+        ipAddress: getClientIp(req),
+      });
+      res.status(201).json({ appointment });
+    } catch (error) {
+      sendError(res, error, 'Could not appoint Alternate Vaddara President.');
+    }
+  }
+);
+
+// Delegated User Administration
+apiRouter.get('/users', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const usersList = await listScopedUsers(req.authUser!.assignments);
+    res.json({ users: usersList });
+  } catch (error) {
+    sendError(res, error, 'Failed to load users.');
+  }
+});
+
+apiRouter.post('/users', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const parsed = createUserSchema.parse(req.body);
+    const created = await createDelegatedUser({
+      actorUserId: req.authUser!.id,
+      actorAssignments: req.authUser!.assignments,
+      phoneNumber: parsed.phoneNumber,
+      fullName: parsed.fullName,
+      password: parsed.password,
+      preferredLanguage: parsed.preferredLanguage,
+      roleCode: parsed.roleCode,
+      geographicUnitId: parsed.geographicUnitId,
+      ipAddress: getClientIp(req),
+    });
+    res.status(201).json({ user: created });
+  } catch (error) {
+    sendError(res, error, 'Could not create user account.');
+  }
+});
+
+apiRouter.patch('/users/:id/status', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const targetUserId = z.string().uuid().parse(req.params.id);
+    const parsed = updateUserStatusSchema.parse(req.body);
+    const result = await toggleUserActiveStatus({
+      actorUserId: req.authUser!.id,
+      actorAssignments: req.authUser!.assignments,
+      targetUserId,
+      isActive: parsed.isActive,
+      reason: parsed.reason,
+      ipAddress: getClientIp(req),
+    });
+    res.json(result);
+  } catch (error) {
+    sendError(res, error, 'Could not update account status.');
+  }
+});
+
+apiRouter.post('/users/:id/reset-password', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const targetUserId = z.string().uuid().parse(req.params.id);
+    const parsed = resetPasswordSchema.parse(req.body);
+    const result = await adminResetUserPassword({
+      actorUserId: req.authUser!.id,
+      actorAssignments: req.authUser!.assignments,
+      targetUserId,
+      newPassword: parsed.newPassword,
+      reason: parsed.reason,
+      ipAddress: getClientIp(req),
+    });
+    res.json(result);
+  } catch (error) {
+    sendError(res, error, 'Could not reset password.');
+  }
+});
+
+apiRouter.post('/users/:id/roles', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const targetUserId = z.string().uuid().parse(req.params.id);
+    const parsed = assignAdditionalRoleSchema.parse(req.body);
+    const assignment = await assignAdditionalRoleToUser({
+      actorUserId: req.authUser!.id,
+      actorAssignments: req.authUser!.assignments,
+      targetUserId,
+      roleCode: parsed.roleCode,
+      geographicUnitId: parsed.geographicUnitId,
+      reason: parsed.reason,
+      ipAddress: getClientIp(req),
+    });
+    res.status(201).json({ assignment });
+  } catch (error) {
+    sendError(res, error, 'Could not assign role.');
+  }
+});
+
+// Scoped Projects & Vaddara President Formal Verification
+apiRouter.get('/projects', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const items = await listScopedProjects(req.authUser!.assignments);
+    res.json({ projects: items });
+  } catch (error) {
+    sendError(res, error, 'Failed to load projects.');
+  }
+});
+
+apiRouter.patch('/projects/:id', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const projectId = z.string().uuid().parse(req.params.id);
+    const patch = z
+      .object({
+        title: z.string().trim().min(3).max(200).optional(),
+        locationDescription: z.string().trim().min(3).max(300).optional(),
+        existingProblem: z.string().trim().min(5).max(2000).optional(),
+        proposedSolution: z.string().trim().min(5).max(2000).optional(),
+        beneficiaries: z.string().trim().max(300).optional(),
+        affectedHouseholds: z.number().int().nonnegative().nullable().optional(),
+      })
+      .parse(req.body);
+
+    const updated = await updateProjectDetails({
+      actorUserId: req.authUser!.id,
+      actorAssignments: req.authUser!.assignments,
+      projectId,
+      patch,
+      ipAddress: getClientIp(req),
+    });
+    res.json({ project: updated });
+  } catch (error) {
+    sendError(res, error, 'Could not update project.');
+  }
+});
+
+apiRouter.post('/projects/:id/verify-decision', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const projectId = z.string().uuid().parse(req.params.id);
+    const parsed = verificationDecisionSchema.parse(req.body);
+    const record = await recordFormalVerificationDecision({
+      actorUserId: req.authUser!.id,
+      actorAssignments: req.authUser!.assignments,
+      projectId,
+      decision: parsed.decision,
+      reason: parsed.reason,
+      ipAddress: getClientIp(req),
+    });
+    res.status(201).json({ verificationDecision: record });
+  } catch (error) {
+    sendError(res, error, 'Could not record verification decision.');
+  }
+});
+
+// Universal Role-Aware AI Chat (Project Q&A, Document Requests, Workflow Guidance & Proposal Intake)
+apiRouter.get('/conversations/active', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const data = await getOrCreateActiveConversation(
+      req.authUser!.id,
+      req.authUser!.assignments,
+      req.authUser!.preferredLanguage
+    );
+    res.json(data);
+  } catch (error) {
+    sendError(res, error, 'Could not load conversation.');
+  }
+});
+
+apiRouter.post('/conversations/:id/messages', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const conversationId = z.string().uuid().parse(req.params.id);
+    const parsed = z
+      .object({
+        content: z.string().trim().min(1).max(2000),
+        modality: z.enum(['TEXT', 'VOICE', 'LOCATION']).default('TEXT'),
+      })
+      .parse(req.body);
+
+    const result = await sendConversationMessage({
+      userId: req.authUser!.id,
+      userFullName: req.authUser!.fullName,
+      assignments: req.authUser!.assignments,
+      preferredLanguage: req.authUser!.preferredLanguage,
+      conversationId,
+      content: parsed.content,
+      modality: parsed.modality,
+      ipAddress: getClientIp(req),
+    });
+    res.json(result);
+  } catch (error) {
+    sendError(res, error, 'AI assistant could not process your message. Please try again.');
+  }
+});
+
+apiRouter.post('/conversations/:id/confirm', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const conversationId = z.string().uuid().parse(req.params.id);
+    const overridePayload = z.record(z.string(), z.unknown()).optional().parse(req.body?.overridePayload);
+    const project = await confirmDraftAsProject({
+      userId: req.authUser!.id,
+      assignments: req.authUser!.assignments,
+      conversationId,
+      overridePayload,
+      ipAddress: getClientIp(req),
+    });
+    res.status(201).json({ project });
+  } catch (error) {
+    sendError(res, error, 'Could not confirm and submit proposal.');
+  }
+});
+
+// Structured Document Generation, Versioning & Authentic Binary Export (PDF / DOCX / XLSX)
+apiRouter.get('/documents', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const documents = await listUserDocuments(req.authUser!.id);
+    res.json({ documents });
+  } catch (error) {
+    sendError(res, error, 'Could not load generated documents.');
+  }
+});
+
+apiRouter.post('/documents/generate', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const parsed = z
+      .object({
+        templateKey: z.enum(documentTemplateKeys),
+        format: z.enum(documentFormats).default('PDF'),
+        language: languageSchema.optional(),
+        projectId: z.string().uuid().nullable().optional(),
+        recipientAuthority: z.string().trim().max(200).nullable().optional(),
+        customInstructions: z.string().trim().max(1000).nullable().optional(),
+      })
+      .parse(req.body);
+
+    const document = await generateStructuredDocument({
+      actorUserId: req.authUser!.id,
+      actorName: req.authUser!.fullName,
+      actorAssignments: req.authUser!.assignments,
+      templateKey: parsed.templateKey,
+      format: parsed.format,
+      language: parsed.language || req.authUser!.preferredLanguage,
+      projectId: parsed.projectId ?? null,
+      recipientAuthority: parsed.recipientAuthority ?? null,
+      customInstructions: parsed.customInstructions ?? null,
+      ipAddress: getClientIp(req),
+    });
+    res.status(201).json({ document });
+  } catch (error) {
+    sendError(res, error, 'Could not generate document.');
+  }
+});
+
+apiRouter.post('/documents/:id/revise', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const sourceDocumentId = z.string().uuid().parse(req.params.id);
+    const parsed = z
+      .object({
+        title: z.string().trim().min(3).max(240),
+        contentSnapshot: z.string().trim().min(10).max(50000),
+        format: z.enum(documentFormats).optional(),
+      })
+      .parse(req.body);
+
+    const document = await reviseGeneratedDocument({
+      actorUserId: req.authUser!.id,
+      sourceDocumentId,
+      title: parsed.title,
+      contentSnapshot: parsed.contentSnapshot,
+      format: parsed.format,
+      ipAddress: getClientIp(req),
+    });
+    res.status(201).json({ document });
+  } catch (error) {
+    sendError(res, error, 'Could not save revised document version.');
+  }
+});
+
+apiRouter.get('/documents/:id/download', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const documentId = z.string().uuid().parse(req.params.id);
+    const requestedFormat = req.query.format
+      ? z.enum(documentFormats).parse(String(req.query.format).toUpperCase())
+      : undefined;
+
+    const exported = await exportDocumentBinary({
+      actorUserId: req.authUser!.id,
+      actorAssignments: req.authUser!.assignments,
+      documentId,
+      requestedFormat,
+    });
+
+    res.setHeader('Content-Type', exported.mimeType);
+    res.setHeader('Content-Disposition', `attachment; filename="${exported.fileName}"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(exported.buffer);
+  } catch (error) {
+    sendError(res, error, 'Could not export document.');
+  }
+});
+
+// Voice Chat (Speech-to-Text via gemini-3.5-transcribe) & Read Aloud (TTS via gemini-3.8-flash-lite-tts)
+apiRouter.get('/voice/status', requireAuth, (_req: AuthRequest, res: Response) => {
+  res.json({ geminiVoiceEnabled: isGeminiConfigured() });
+});
+
+const voiceTranscribeSchema = z.object({
+  audioBase64: z.string().min(16).max(6_500_000),
+  mimeType: z.string().min(3).max(80),
+  language: z.enum(['en', 'ta', 'si']).default('en'),
+});
+
+apiRouter.post('/voice/transcribe', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const parsed = voiceTranscribeSchema.parse(req.body);
+    const result = await transcribeVoiceAudio({
+      audioBase64: parsed.audioBase64,
+      mimeType: parsed.mimeType,
+      language: parsed.language,
+    });
+    res.json(result);
+  } catch (error) {
+    sendError(res, error, 'Could not transcribe voice audio.');
+  }
+});
+
+const voiceSpeakSchema = z.object({
+  text: z.string().trim().min(1).max(2000),
+  language: z.enum(['en', 'ta', 'si']).default('en'),
+});
+
+apiRouter.post('/voice/speak', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const parsed = voiceSpeakSchema.parse(req.body);
+    const result = await synthesizeSpeechAudio({
+      text: parsed.text,
+      language: parsed.language,
+    });
+    res.json(result);
+  } catch (error) {
+    sendError(res, error, 'Could not generate speech audio.');
+  }
+});
+
+// Audit Logs (Super Admin & Coordinators)
+apiRouter.get('/audit-logs', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const canViewAudit = req.authUser!.assignments.some((a) =>
+      [
+        'SUPER_ADMIN',
+        'COUNTRY_COORDINATOR',
+        'PROVINCIAL_COORDINATOR',
+        'DISTRICT_COORDINATOR',
+        'DIVISIONAL_COORDINATOR',
+        'VADDARA_PRESIDENT',
+      ].includes(a.roleCode)
+    );
+    if (!canViewAudit) {
+      return res.status(403).json({ error: 'Not authorized to view audit logs.' });
+    }
+    const logs = await listRecentAuditLogs(60);
+    res.json({ logs });
+  } catch (error) {
+    sendError(res, error, 'Could not load audit trail.');
+  }
+});

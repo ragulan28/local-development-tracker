@@ -1,0 +1,6 @@
+{
+  "name": "NPP Development AI",
+  "description": "Multilingual AI-powered grassroots community development planning and proposal governance platform for Sri Lanka.",
+  "requestFramePermissions": ["microphone", "geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
