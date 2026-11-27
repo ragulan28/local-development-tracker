@@ -9,8 +9,10 @@ import {
   FileSpreadsheet,
   FileText,
   Filter,
+  Globe,
   HelpCircle,
   MapPin,
+  Plus,
   Search,
   Send,
   SlidersHorizontal,
@@ -20,7 +22,18 @@ import {
   XCircle,
 } from 'lucide-react';
 import { apiFetch, apiPostDownloadFile } from '../../lib/api-client.ts';
-import { TRANSLATIONS } from '../../lib/i18n.ts';
+import {
+  CATEGORY_LABELS,
+  CHANGE_FIELD_LABELS_I18N,
+  EVENT_TYPE_LABELS,
+  labelOf,
+  PRIORITY_LABELS,
+  READINESS_LABELS,
+  SEVERITY_LABELS,
+  SOURCE_LANG_LABELS,
+  STATUS_LABELS,
+  TRANSLATIONS,
+} from '../../lib/i18n.ts';
 import {
   DocumentFormat,
   LanguageCode,
@@ -39,6 +52,8 @@ interface ProjectsViewProps {
 }
 
 type ProjectSectionTab = 'doubts' | 'field' | 'photos';
+
+const ALL_CATEGORIES = Object.keys(CATEGORY_LABELS);
 
 function localizedUnit(
   en: string | null | undefined,
@@ -60,17 +75,6 @@ function readFileAsBase64(file: File): Promise<string> {
     reader.readAsDataURL(file);
   });
 }
-
-const CHANGE_FIELD_LABELS: Record<string, string> = {
-  title: 'Title',
-  gsDivision: 'GS Division',
-  locationDescription: 'Street / Location',
-  landmark: 'Landmark',
-  existingProblem: 'Existing Problem',
-  proposedSolution: 'Proposed Solution',
-  beneficiaries: 'Beneficiaries',
-  affectedHouseholds: 'Affected Households',
-};
 
 export const ProjectsView: React.FC<ProjectsViewProps> = ({
   user,
@@ -137,26 +141,80 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
   const [eventPhotoCaption, setEventPhotoCaption] = useState('');
   const [savingEvent, setSavingEvent] = useState(false);
 
+  // Direct New Project Creation Modal (supports creating in Tamil, Sinhala, or English)
+  const submittableAssignments = useMemo(
+    () =>
+      user.assignments.filter(
+        (a) =>
+          (a.roleCode === 'BOARD_MEMBER' || a.roleCode === 'VADDARA_PRESIDENT') &&
+          Boolean(a.geographicUnitId)
+      ),
+    [user.assignments]
+  );
+  const canCreateNewProject = submittableAssignments.length > 0;
+
+  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [newVaddaraId, setNewVaddaraId] = useState('');
+  const [newTitle, setNewTitle] = useState('');
+  const [newCategory, setNewCategory] = useState('DRINKING_WATER');
+  const [newPriority, setNewPriority] = useState<'URGENT' | 'HIGH' | 'MEDIUM' | 'LOW'>('HIGH');
+  const [newProjectType, setNewProjectType] = useState('');
+  const [newGsDivision, setNewGsDivision] = useState('');
+  const [newLocation, setNewLocation] = useState('');
+  const [newLandmark, setNewLandmark] = useState('');
+  const [newProblem, setNewProblem] = useState('');
+  const [newSolution, setNewSolution] = useState('');
+  const [newBeneficiaries, setNewBeneficiaries] = useState('');
+  const [newHouseholds, setNewHouseholds] = useState('');
+  const [creatingProject, setCreatingProject] = useState(false);
+
   // Direct photo upload modal
   const [uploadPhotoProject, setUploadPhotoProject] = useState<ProjectDTO | null>(null);
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [photoCaption, setPhotoCaption] = useState('');
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
 
-  // Dynamic filter option lists from authorized projects
+  // Dynamic filter option lists from authorized projects (preserving localized labels)
   const filterOptions = useMemo(() => {
-    const uniq = (arr: Array<string | null | undefined>) =>
+    const uniqStrings = (arr: Array<string | null | undefined>) =>
       Array.from(new Set(arr.filter((v): v is string => Boolean(v && v.trim())))).sort();
 
-    return {
-      categories: uniq(projects.map((p) => p.category)),
-      provinces: uniq(projects.map((p) => p.provinceNameEn)),
-      districts: uniq(projects.map((p) => p.districtNameEn)),
-      dsDivisions: uniq(projects.map((p) => p.dsDivisionNameEn)),
-      vaddarams: uniq(projects.map((p) => p.vaddaraNameEn)),
-      gsDivisions: uniq(projects.map((p) => p.gsDivision)),
+    const uniqPairs = (
+      items: Array<{ en: string | null | undefined; ta: string | null | undefined; si: string | null | undefined }>
+    ) => {
+      const map = new Map<string, string>();
+      for (const item of items) {
+        if (!item.en || !item.en.trim()) continue;
+        if (!map.has(item.en)) {
+          map.set(item.en, localizedUnit(item.en, item.ta, item.si, language, item.en));
+        }
+      }
+      return Array.from(map.entries())
+        .map(([value, label]) => ({ value, label }))
+        .sort((a, b) => a.label.localeCompare(b.label));
     };
-  }, [projects]);
+
+    return {
+      categories: uniqStrings(projects.map((p) => p.category)),
+      provinces: uniqPairs(
+        projects.map((p) => ({ en: p.provinceNameEn, ta: p.provinceNameTa, si: p.provinceNameSi }))
+      ),
+      districts: uniqPairs(
+        projects.map((p) => ({ en: p.districtNameEn, ta: p.districtNameTa, si: p.districtNameSi }))
+      ),
+      dsDivisions: uniqPairs(
+        projects.map((p) => ({
+          en: p.dsDivisionNameEn,
+          ta: p.dsDivisionNameTa,
+          si: p.dsDivisionNameSi,
+        }))
+      ),
+      vaddarams: uniqPairs(
+        projects.map((p) => ({ en: p.vaddaraNameEn, ta: p.vaddaraNameTa, si: p.vaddaraNameSi }))
+      ),
+      gsDivisions: uniqStrings(projects.map((p) => p.gsDivision)),
+    };
+  }, [projects, language]);
 
   const canRequestChange = (p: ProjectDTO) => {
     if (canApproveChange(p)) return true;
@@ -258,6 +316,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
       if (q) {
         const hay = [
           p.title,
+          p.originalTitle,
           p.locationDescription,
           p.landmark,
           p.gsDivision,
@@ -265,8 +324,14 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
           p.vaddaraNameTa,
           p.vaddaraNameSi,
           p.dsDivisionNameEn,
+          p.dsDivisionNameTa,
+          p.dsDivisionNameSi,
           p.districtNameEn,
+          p.districtNameTa,
+          p.districtNameSi,
           p.provinceNameEn,
+          p.provinceNameTa,
+          p.provinceNameSi,
           p.existingProblem,
           p.proposedSolution,
         ]
@@ -292,6 +357,61 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
     onlyPendingChange,
   ]);
 
+  const openCreateProjectModal = () => {
+    setNewVaddaraId(submittableAssignments[0]?.geographicUnitId || '');
+    setNewTitle('');
+    setNewCategory('DRINKING_WATER');
+    setNewPriority('HIGH');
+    setNewProjectType('');
+    setNewGsDivision('');
+    setNewLocation('');
+    setNewLandmark('');
+    setNewProblem('');
+    setNewSolution('');
+    setNewBeneficiaries('');
+    setNewHouseholds('');
+    setModalError(null);
+    setShowCreateModal(true);
+  };
+
+  const handleCreateProject = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCreatingProject(true);
+    setModalError(null);
+    try {
+      const parsedHouseholds =
+        newHouseholds.trim() === '' ? null : Math.max(0, parseInt(newHouseholds, 10) || 0);
+
+      await apiFetch('/api/projects', {
+        method: 'POST',
+        body: {
+          vaddaraId: newVaddaraId || submittableAssignments[0]?.geographicUnitId || null,
+          title: newTitle.trim(),
+          category: newCategory,
+          projectType: newProjectType.trim() || null,
+          gsDivision: newGsDivision.trim() || null,
+          locationDescription: newLocation.trim(),
+          landmark: newLandmark.trim() || null,
+          existingProblem: newProblem.trim(),
+          proposedSolution: newSolution.trim(),
+          beneficiaries: newBeneficiaries.trim() || null,
+          affectedHouseholds: parsedHouseholds,
+          communityPriority: newPriority,
+        },
+      });
+      setShowCreateModal(false);
+      setBanner({
+        type: 'success',
+        text: t.projects.projectCreatedToast,
+      });
+      onRefresh();
+    } catch (err) {
+      setModalError(err instanceof Error ? err.message : 'Could not create project.');
+    } finally {
+      setCreatingProject(false);
+    }
+  };
+
   const handleFilteredExport = async (format: DocumentFormat) => {
     setExportingFormat(format);
     setBanner(null);
@@ -308,7 +428,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
       );
       setBanner({
         type: 'success',
-        text: `Exported ${filtered.length} filtered project${filtered.length === 1 ? '' : 's'} as ${format}.`,
+        text: `${t.projects.exportedToast} (${filtered.length} · ${format})`,
       });
     } catch (err) {
       setBanner({
@@ -338,7 +458,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
     e.preventDefault();
     if (!editingProject) return;
     if (changeReason.trim().length < 5) {
-      setModalError('Please provide a clear reason (at least 5 characters) for change approval.');
+      setModalError(t.projects.reasonForChangePlaceholder);
       return;
     }
     setSaving(true);
@@ -366,7 +486,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
       setEditingProject(null);
       setBanner({
         type: 'success',
-        text: 'Detail update submitted for formal Change Approval.',
+        text: t.projects.changeSubmittedToast,
       });
       onRefresh();
     } catch (err) {
@@ -397,8 +517,8 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
         type: 'success',
         text:
           decision === 'APPROVE'
-            ? 'Change request approved and applied to project record.'
-            : 'Change request rejected with review note.',
+            ? t.governance.changeApprovedToast
+            : t.governance.changeRejectedToast,
       });
       onRefresh();
     } catch (err) {
@@ -421,10 +541,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
       });
       setBanner({
         type: 'success',
-        text:
-          status === 'COMPLETED'
-            ? 'Project marked Completed. Post-completion maintenance, damage reports, and field visits are active.'
-            : 'Project marked In Progress.',
+        text: t.projects.lifecycleUpdatedToast,
       });
       onRefresh();
     } catch (err) {
@@ -448,7 +565,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
         body: { question },
       });
       setDoubtDraftByProject((prev) => ({ ...prev, [projectId]: '' }));
-      setBanner({ type: 'success', text: 'Your doubt has been posted for clarification.' });
+      setBanner({ type: 'success', text: t.projects.doubtPostedToast });
       onRefresh();
     } catch (err) {
       setBanner({
@@ -471,7 +588,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
         body: { answer },
       });
       setAnswerDraftByDoubt((prev) => ({ ...prev, [doubtId]: '' }));
-      setBanner({ type: 'success', text: 'Clarification posted.' });
+      setBanner({ type: 'success', text: t.projects.doubtAnsweredToast });
       onRefresh();
     } catch (err) {
       setBanner({
@@ -535,7 +652,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
       setOpenTabs((prev) => ({ ...prev, [targetId]: 'field' }));
       setBanner({
         type: 'success',
-        text: `${eventType.replace(/_/g, ' ')} recorded successfully.`,
+        text: t.projects.eventSavedToast,
       });
       onRefresh();
     } catch (err) {
@@ -594,7 +711,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
       setPhotoFile(null);
       setPhotoCaption('');
       setOpenTabs((prev) => ({ ...prev, [targetId]: 'photos' }));
-      setBanner({ type: 'success', text: 'Photo uploaded and attached to project.' });
+      setBanner({ type: 'success', text: t.projects.photoUploadedToast });
       onRefresh();
     } catch (err) {
       setModalError(err instanceof Error ? err.message : 'Could not upload photo.');
@@ -629,7 +746,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
 
   return (
     <div className="space-y-5">
-      {/* Multi-Condition Filter & Multi-Format Export Toolbar */}
+      {/* Multi-Condition Filter, Create New Project & Multi-Format Export Toolbar */}
       <section className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="relative flex-1">
@@ -638,12 +755,23 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search title, Vaddaram, GS, DS, District, Province, problem..."
+              placeholder={t.projects.searchPlaceholder}
               className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white pl-10 pr-4 text-sm text-slate-900 focus:border-rose-700 focus:outline-none"
             />
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {canCreateNewProject && (
+              <button
+                type="button"
+                onClick={openCreateProjectModal}
+                className="inline-flex min-h-[42px] items-center gap-1.5 rounded-lg bg-rose-800 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-rose-900 whitespace-nowrap shrink-0"
+              >
+                <Plus className="h-4 w-4" />
+                <span>{t.projects.newProjectBtn}</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => setShowAdvancedFilters((v) => !v)}
@@ -654,14 +782,14 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
               }`}
             >
               <SlidersHorizontal className="h-3.5 w-3.5" />
-              Filters
+              <span>{showAdvancedFilters ? t.projects.hideFilters : t.projects.moreFilters}</span>
               {hasAnyActiveFilter && <span className="font-mono">({filtered.length})</span>}
             </button>
 
             {/* Multi-format Filtered Export Controls */}
             <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1">
               <span className="hidden px-1.5 text-[11px] font-medium text-slate-500 sm:inline">
-                Export:
+                {t.projects.exportFilteredLabel}
               </span>
               {(['PDF', 'DOCX', 'XLSX', 'CSV'] as DocumentFormat[]).map((fmt) => (
                 <button
@@ -699,19 +827,15 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                {st === 'ALL'
-                  ? 'All'
-                  : st
-                      .toLowerCase()
-                      .replace(/_/g, ' ')
-                      .replace(/\b\w/g, (c) => c.toUpperCase())}
+                {labelOf(STATUS_LABELS, st, language)}
               </button>
             ))}
           </div>
 
           <div className="flex items-center gap-3 text-xs text-slate-500">
             <span className="font-mono tabular-nums">
-              Showing {filtered.length} of {projects.length}
+              {t.projects.showingPrefix} {filtered.length} {t.projects.ofLabel} {projects.length}{' '}
+              {t.projects.projectsLabel}
             </span>
             {hasAnyActiveFilter && (
               <button
@@ -719,7 +843,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                 onClick={clearAllFilters}
                 className="font-medium text-rose-800 hover:underline"
               >
-                Clear filters
+                {t.projects.clearFilters}
               </button>
             )}
           </div>
@@ -730,31 +854,35 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
           <div className="border-t border-slate-200 pt-3 space-y-3">
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-7">
               <div>
-                <label className="mb-1 block text-[11px] font-medium text-slate-600">Category</label>
+                <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                  {t.projects.categoryLabel}
+                </label>
                 <select
                   value={categoryFilter}
                   onChange={(e) => setCategoryFilter(e.target.value)}
                   className="min-h-[38px] w-full rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-900"
                 >
-                  <option value="ALL">All Categories</option>
+                  <option value="ALL">{t.projects.allCategories}</option>
                   {filterOptions.categories.map((c) => (
                     <option key={c} value={c}>
-                      {c.replace(/_/g, ' ')}
+                      {labelOf(CATEGORY_LABELS, c, language)}
                     </option>
                   ))}
                 </select>
               </div>
               <div>
-                <label className="mb-1 block text-[11px] font-medium text-slate-600">Priority</label>
+                <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                  {t.projects.priority}
+                </label>
                 <select
                   value={priorityFilter}
                   onChange={(e) => setPriorityFilter(e.target.value)}
                   className="min-h-[38px] w-full rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-900"
                 >
-                  <option value="ALL">All Priorities</option>
+                  <option value="ALL">{t.projects.allPriorities}</option>
                   {['URGENT', 'HIGH', 'MEDIUM', 'LOW'].map((pr) => (
                     <option key={pr} value={pr}>
-                      {pr}
+                      {labelOf(PRIORITY_LABELS, pr, language)}
                     </option>
                   ))}
                 </select>
@@ -768,10 +896,10 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                   onChange={(e) => setProvinceFilter(e.target.value)}
                   className="min-h-[38px] w-full rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-900"
                 >
-                  <option value="ALL">All Provinces</option>
+                  <option value="ALL">{t.projects.allProvinces}</option>
                   {filterOptions.provinces.map((v) => (
-                    <option key={v} value={v}>
-                      {v}
+                    <option key={v.value} value={v.value}>
+                      {v.label}
                     </option>
                   ))}
                 </select>
@@ -785,10 +913,10 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                   onChange={(e) => setDistrictFilter(e.target.value)}
                   className="min-h-[38px] w-full rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-900"
                 >
-                  <option value="ALL">All Districts</option>
+                  <option value="ALL">{t.projects.allDistricts}</option>
                   {filterOptions.districts.map((v) => (
-                    <option key={v} value={v}>
-                      {v}
+                    <option key={v.value} value={v.value}>
+                      {v.label}
                     </option>
                   ))}
                 </select>
@@ -802,10 +930,10 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                   onChange={(e) => setDsFilter(e.target.value)}
                   className="min-h-[38px] w-full rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-900"
                 >
-                  <option value="ALL">All DS Divisions</option>
+                  <option value="ALL">{t.projects.allDsDivisions}</option>
                   {filterOptions.dsDivisions.map((v) => (
-                    <option key={v} value={v}>
-                      {v}
+                    <option key={v.value} value={v.value}>
+                      {v.label}
                     </option>
                   ))}
                 </select>
@@ -819,10 +947,10 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                   onChange={(e) => setVaddaramFilter(e.target.value)}
                   className="min-h-[38px] w-full rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-900"
                 >
-                  <option value="ALL">All Vaddarams</option>
+                  <option value="ALL">{t.projects.allVaddarams}</option>
                   {filterOptions.vaddarams.map((v) => (
-                    <option key={v} value={v}>
-                      {v}
+                    <option key={v.value} value={v.value}>
+                      {v.label}
                     </option>
                   ))}
                 </select>
@@ -836,7 +964,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                   onChange={(e) => setGsFilter(e.target.value)}
                   className="min-h-[38px] w-full rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-900"
                 >
-                  <option value="ALL">All GS Divisions</option>
+                  <option value="ALL">{t.projects.allGsDivisions}</option>
                   {filterOptions.gsDivisions.map((v) => (
                     <option key={v} value={v}>
                       {v}
@@ -854,7 +982,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                   onChange={(e) => setOnlyPendingChange(e.target.checked)}
                   className="h-4 w-4 rounded border-slate-300 text-rose-800"
                 />
-                <span>Has pending change approval</span>
+                <span>{t.projects.filterPendingChange}</span>
               </label>
               <label className="inline-flex cursor-pointer items-center gap-2">
                 <input
@@ -863,7 +991,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                   onChange={(e) => setOnlyOpenDamage(e.target.checked)}
                   className="h-4 w-4 rounded border-slate-300 text-rose-800"
                 />
-                <span>Has open damage report</span>
+                <span>{t.projects.filterOpenDamage}</span>
               </label>
             </div>
           </div>
@@ -884,7 +1012,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
             onClick={() => setBanner(null)}
             className="text-xs font-medium underline"
           >
-            Dismiss
+            ×
           </button>
         </div>
       )}
@@ -893,7 +1021,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
         <div className="rounded-xl border border-slate-200 bg-white p-8 text-center">
           <Filter className="mx-auto h-6 w-6 text-slate-400" />
           <p className="mt-2 text-sm font-medium text-slate-800">
-            No proposals match your current filter conditions.
+            {t.projects.noProjectsMatch}
           </p>
           {hasAnyActiveFilter && (
             <button
@@ -901,7 +1029,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
               onClick={clearAllFilters}
               className="mt-3 min-h-[38px] rounded-lg border border-slate-300 px-3.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
             >
-              Reset all filters
+              {t.projects.clearFilters}
             </button>
           )}
         </div>
@@ -953,23 +1081,34 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                 {/* Card Header */}
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                   <div>
-                    <h2 className="text-base font-semibold text-slate-900">{p.title}</h2>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="text-base font-semibold text-slate-900">{p.title}</h2>
+                      {p.sourceLanguage && p.sourceLanguage !== language && (
+                        <span className="inline-flex items-center gap-1 rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[11px] font-medium text-slate-600">
+                          <Globe className="h-3 w-3 text-rose-700" />
+                          {SOURCE_LANG_LABELS[p.sourceLanguage][language]}
+                        </span>
+                      )}
+                    </div>
                     <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
                       <span className={statusTone(p.status)}>
-                        {p.status.replace(/_/g, ' ')}
+                        {labelOf(STATUS_LABELS, p.status, language)}
                       </span>
                       {p.completedAt && (
                         <>
                           <span aria-hidden="true">·</span>
                           <span className="text-blue-700">
-                            Completed {new Date(p.completedAt).toLocaleDateString()}
+                            {t.projects.completedOn}{' '}
+                            {new Date(p.completedAt).toLocaleDateString()}
                           </span>
                         </>
                       )}
                       <span aria-hidden="true">·</span>
-                      <span>{p.category.replace(/_/g, ' ')}</span>
+                      <span>{labelOf(CATEGORY_LABELS, p.category, language)}</span>
                       <span aria-hidden="true">·</span>
-                      <span>Submitted by {p.submitterName}</span>
+                      <span>
+                        {t.governance.submittedBy} {p.submitterName}
+                      </span>
                       {p.isDemo && (
                         <>
                           <span aria-hidden="true">·</span>
@@ -989,7 +1128,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                         className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-blue-300 bg-blue-50 px-3 text-xs font-semibold text-blue-900 hover:bg-blue-100 whitespace-nowrap shrink-0"
                       >
                         <CheckCircle2 className="h-3.5 w-3.5" />
-                        Mark Completed
+                        {t.projects.markCompleted}
                       </button>
                     )}
                     {canRequestChange(p) && (
@@ -999,7 +1138,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                         className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
                       >
                         <Edit3 className="h-3.5 w-3.5" />
-                        Request Update
+                        {t.projects.requestUpdate}
                       </button>
                     )}
                   </div>
@@ -1048,8 +1187,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                     <div className="flex items-center gap-2 text-xs font-semibold text-amber-950">
                       <AlertTriangle className="h-4 w-4 shrink-0 text-amber-700" />
                       <span>
-                        {pendingChanges.length} Detail Update{pendingChanges.length === 1 ? '' : 's'}{' '}
-                        Pending Change Approval
+                        {pendingChanges.length} {t.projects.pendingChangesBanner}
                       </span>
                     </div>
                     {pendingChanges.map((cr: ProjectChangeRequestDTO) => (
@@ -1059,21 +1197,24 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2 text-slate-600">
                           <span>
-                            Requested by <strong className="text-slate-900">{cr.requestedByName}</strong>
+                            {t.governance.requestedBy}{' '}
+                            <strong className="text-slate-900">{cr.requestedByName}</strong>
                           </span>
                           <span className="font-mono text-[11px] text-slate-400">
                             {new Date(cr.createdAt).toLocaleString()}
                           </span>
                         </div>
                         <div className="text-slate-800">
-                          <span className="font-medium text-slate-600">Reason: </span>
+                          <span className="font-medium text-slate-600">
+                            {t.governance.changeReason}:{' '}
+                          </span>
                           {cr.reason}
                         </div>
                         <div className="divide-y divide-slate-100 rounded border border-slate-100 bg-slate-50/70">
                           {Object.entries(cr.proposedChanges).map(([field, nextVal]) => (
                             <div key={field} className="grid grid-cols-1 gap-1 px-2.5 py-1.5 sm:grid-cols-3">
                               <div className="font-medium text-slate-600">
-                                {CHANGE_FIELD_LABELS[field] || field}
+                                {labelOf(CHANGE_FIELD_LABELS_I18N, field, language, field)}
                               </div>
                               <div className="text-slate-500 line-through">
                                 {String(cr.previousSnapshot[field] ?? '—')}
@@ -1095,7 +1236,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                                 className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-emerald-700 px-3 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
                               >
                                 <CheckCircle2 className="h-3.5 w-3.5" />
-                                Approve & Apply Change
+                                {t.governance.approveApplyChange}
                               </button>
                               <button
                                 type="button"
@@ -1107,7 +1248,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                                 className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-red-300 bg-white px-3 text-xs font-semibold text-red-700 hover:bg-red-50"
                               >
                                 <XCircle className="h-3.5 w-3.5" />
-                                Reject Change
+                                {t.governance.rejectChange}
                               </button>
                             </div>
                             {rejectChangeId === cr.id && (
@@ -1116,7 +1257,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                                   type="text"
                                   value={rejectChangeNote}
                                   onChange={(e) => setRejectChangeNote(e.target.value)}
-                                  placeholder="Mandatory reason for rejecting this change..."
+                                  placeholder={t.governance.rejectChangePlaceholder}
                                   className="min-h-[36px] flex-1 rounded-lg border border-slate-300 px-3 text-xs"
                                 />
                                 <button
@@ -1125,7 +1266,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                                   onClick={() => handleReviewChange(p.id, cr.id, 'REJECT')}
                                   className="min-h-[36px] rounded-lg bg-red-700 px-3 text-xs font-semibold text-white hover:bg-red-800 disabled:opacity-50"
                                 >
-                                  Confirm Reject
+                                  {t.governance.confirmRejectChange}
                                 </button>
                               </div>
                             )}
@@ -1138,11 +1279,15 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
 
                 <div className="mt-4 grid grid-cols-1 gap-4 text-sm sm:grid-cols-2">
                   <div>
-                    <div className="text-xs font-medium text-slate-500">Existing Problem</div>
+                    <div className="text-xs font-medium text-slate-500">
+                      {t.projects.existingProblem}
+                    </div>
                     <p className="mt-1 leading-relaxed text-slate-800">{p.existingProblem}</p>
                   </div>
                   <div>
-                    <div className="text-xs font-medium text-slate-500">Proposed Solution</div>
+                    <div className="text-xs font-medium text-slate-500">
+                      {t.projects.proposedSolution}
+                    </div>
                     <p className="mt-1 leading-relaxed text-slate-800">{p.proposedSolution}</p>
                   </div>
                 </div>
@@ -1150,27 +1295,31 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                 {/* Separated Priority, Readiness, and Indicative Costing */}
                 <div className="mt-4 grid grid-cols-1 gap-4 border-t border-slate-100 pt-4 text-xs sm:grid-cols-3">
                   <div>
-                    <span className="text-slate-500">Community Priority</span>
+                    <span className="text-slate-500">{t.projects.priorityLabel}</span>
                     <div className="mt-0.5 font-semibold text-slate-900">
-                      {p.latestPriority?.communityPriority ?? 'Not assessed'}
+                      {p.latestPriority?.communityPriority
+                        ? labelOf(PRIORITY_LABELS, p.latestPriority.communityPriority, language)
+                        : t.projects.unrated}
                     </div>
                   </div>
                   <div>
-                    <span className="text-slate-500">Proposal Readiness</span>
+                    <span className="text-slate-500">{t.projects.readiness}</span>
                     <div className="mt-0.5 font-semibold text-slate-900">
-                      {p.latestPriority?.proposalReadiness?.replace(/_/g, ' ') ?? 'Pending review'}
+                      {p.latestPriority?.proposalReadiness
+                        ? labelOf(READINESS_LABELS, p.latestPriority.proposalReadiness, language)
+                        : t.projects.pending}
                     </div>
                   </div>
                   <div>
                     <span className="text-slate-500">
                       {p.latestCostEstimate?.estimateType === 'OFFICIAL_GOVERNMENT'
-                        ? 'Official Government Estimate'
-                        : 'Indicative Estimate'}
+                        ? t.projects.officialCost
+                        : t.projects.indicativeCost}
                     </span>
                     <div className="mt-0.5 font-mono font-semibold text-slate-900 tabular-nums">
                       {p.latestCostEstimate
                         ? `LKR ${p.latestCostEstimate.amountLkr.toLocaleString()}`
-                        : 'Not estimated'}
+                        : t.address.notSpecified}
                     </div>
                     {p.latestCostEstimate?.estimateType === 'AI_INDICATIVE' && (
                       <p className="mt-0.5 text-[11px] text-amber-800">
@@ -1182,9 +1331,14 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
 
                 {p.verificationHistory.length > 0 && (
                   <div className="mt-3 border-t border-slate-100 pt-3 text-xs text-slate-600">
-                    <span className="font-medium text-slate-800">Verification Record: </span>
-                    {p.verificationHistory[0].decision} by {p.verificationHistory[0].decidedByName}
-                    {p.verificationHistory[0].isAlternatePresident ? ' (Alternate President)' : ''}
+                    <span className="font-medium text-slate-800">
+                      {t.projects.verificationHistory}:{' '}
+                    </span>
+                    {labelOf(STATUS_LABELS, p.verificationHistory[0].decision, language)} —{' '}
+                    {p.verificationHistory[0].decidedByName}
+                    {p.verificationHistory[0].isAlternatePresident
+                      ? ` (${t.projects.alternatePresident})`
+                      : ''}
                     {p.verificationHistory[0].reason ? ` — ${p.verificationHistory[0].reason}` : ''}
                   </div>
                 )}
@@ -1201,9 +1355,13 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                     }`}
                   >
                     <HelpCircle className="h-3.5 w-3.5" />
-                    <span>Doubts & Q&A ({doubts.length})</span>
+                    <span>
+                      {t.projects.tabDoubts} ({doubts.length})
+                    </span>
                     {openDoubtsCount > 0 && (
-                      <span className="font-semibold text-amber-700">· {openDoubtsCount} open</span>
+                      <span className="font-semibold text-amber-700">
+                        · {openDoubtsCount} {labelOf(STATUS_LABELS, 'OPEN', language)}
+                      </span>
                     )}
                   </button>
 
@@ -1217,9 +1375,13 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                     }`}
                   >
                     <Wrench className="h-3.5 w-3.5" />
-                    <span>Field Visits, Maintenance & Damage ({fieldEvents.length})</span>
+                    <span>
+                      {t.projects.tabFieldEvents} ({fieldEvents.length})
+                    </span>
                     {openDamageCount > 0 && (
-                      <span className="font-semibold text-red-700">· {openDamageCount} damage</span>
+                      <span className="font-semibold text-red-700">
+                        · {openDamageCount} {labelOf(EVENT_TYPE_LABELS, 'DAMAGE_REPORT', language)}
+                      </span>
                     )}
                   </button>
 
@@ -1233,7 +1395,9 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                     }`}
                   >
                     <Camera className="h-3.5 w-3.5" />
-                    <span>Photos ({photos.length})</span>
+                    <span>
+                      {t.projects.tabPhotos} ({photos.length})
+                    </span>
                   </button>
                 </div>
 
@@ -1247,7 +1411,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                         onChange={(e) =>
                           setDoubtDraftByProject((prev) => ({ ...prev, [p.id]: e.target.value }))
                         }
-                        placeholder="Ask a doubt or request clarification about this project..."
+                        placeholder={t.projects.askDoubtPlaceholder}
                         className="min-h-[40px] flex-1 rounded-lg border border-slate-300 bg-white px-3 text-xs text-slate-900"
                       />
                       <button
@@ -1260,14 +1424,12 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                         className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg bg-slate-900 px-3.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-40 whitespace-nowrap shrink-0"
                       >
                         <Send className="h-3.5 w-3.5" />
-                        Post Doubt
+                        {t.projects.postDoubt}
                       </button>
                     </div>
 
                     {doubts.length === 0 ? (
-                      <p className="text-xs text-slate-500">
-                        No doubts recorded yet. Anyone in scope can ask a question about this project.
-                      </p>
+                      <p className="text-xs text-slate-500">{t.projects.doubtsEmpty}</p>
                     ) : (
                       <div className="space-y-2.5">
                         {doubts.map((d) => (
@@ -1282,18 +1444,19 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                                   d.status === 'ANSWERED' ? 'text-emerald-700' : 'text-amber-700'
                                 }`}
                               >
-                                {d.status}
+                                {labelOf(STATUS_LABELS, d.status, language)}
                               </span>
                             </div>
                             <div className="text-[11px] text-slate-500">
-                              Asked by {d.askedByName} · {new Date(d.createdAt).toLocaleDateString()}
+                              {t.projects.askedBy} {d.askedByName} ·{' '}
+                              {new Date(d.createdAt).toLocaleDateString()}
                             </div>
 
                             {d.answer ? (
                               <div className="rounded-md border border-emerald-100 bg-emerald-50/70 p-2.5 text-slate-800">
                                 <div className="font-medium text-emerald-950">A: {d.answer}</div>
                                 <div className="mt-1 text-[11px] text-emerald-800/80">
-                                  Answered by {d.answeredByName}
+                                  {t.projects.answeredBy} {d.answeredByName}
                                   {d.answeredAt
                                     ? ` · ${new Date(d.answeredAt).toLocaleDateString()}`
                                     : ''}
@@ -1310,7 +1473,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                                       [d.id]: e.target.value,
                                     }))
                                   }
-                                  placeholder="Write official answer / clarification..."
+                                  placeholder={t.projects.answerPlaceholder}
                                   className="min-h-[36px] flex-1 rounded-lg border border-slate-300 px-3 text-xs"
                                 />
                                 <button
@@ -1322,7 +1485,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                                   onClick={() => handleAnswerDoubt(p.id, d.id)}
                                   className="min-h-[36px] rounded-lg bg-rose-800 px-3 text-xs font-semibold text-white hover:bg-rose-900 disabled:opacity-40"
                                 >
-                                  Post Answer
+                                  {t.projects.submitAnswer}
                                 </button>
                               </div>
                             )}
@@ -1337,17 +1500,9 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                 {activeSection === 'field' && (
                   <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50/70 p-4 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="text-xs text-slate-600">
-                        Record post-completion maintenance, damage reports, or site field visits with optional photo evidence.
-                      </p>
+                      <p className="text-xs text-slate-600">{t.projects.eventModalTitle}</p>
                       <div className="flex flex-wrap items-center gap-1.5">
-                        {(
-                          [
-                            ['FIELD_VISIT', 'Log Field Visit'],
-                            ['MAINTENANCE', 'Log Maintenance'],
-                            ['DAMAGE_REPORT', 'Report Damage'],
-                          ] as const
-                        ).map(([type, label]) => (
+                        {(['FIELD_VISIT', 'MAINTENANCE', 'DAMAGE_REPORT'] as const).map((type) => (
                           <button
                             key={type}
                             type="button"
@@ -1375,16 +1530,14 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                             ) : (
                               <AlertTriangle className="h-3.5 w-3.5 text-red-700" />
                             )}
-                            <span>{label}</span>
+                            <span>{labelOf(EVENT_TYPE_LABELS, type, language)}</span>
                           </button>
                         ))}
                       </div>
                     </div>
 
                     {fieldEvents.length === 0 ? (
-                      <p className="text-xs text-slate-500">
-                        No field visits, maintenance logs, or damage reports recorded yet.
-                      </p>
+                      <p className="text-xs text-slate-500">{t.projects.fieldEventsEmpty}</p>
                     ) : (
                       <div className="space-y-2.5">
                         {fieldEvents.map((ev) => (
@@ -1404,18 +1557,21 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                                         : 'text-blue-800'
                                     }`}
                                   >
-                                    {ev.eventType.replace(/_/g, ' ')}
+                                    {labelOf(EVENT_TYPE_LABELS, ev.eventType, language)}
                                   </span>
                                   {ev.severity && (
                                     <>
                                       <span className="text-slate-300">·</span>
                                       <span className="font-medium text-slate-600">
-                                        Severity: {ev.severity}
+                                        {t.projects.eventSeverityLabel}:{' '}
+                                        {labelOf(SEVERITY_LABELS, ev.severity, language)}
                                       </span>
                                     </>
                                   )}
                                   <span className="text-slate-300">·</span>
-                                  <span className="font-semibold text-slate-800">{ev.status}</span>
+                                  <span className="font-semibold text-slate-800">
+                                    {labelOf(STATUS_LABELS, ev.status, language)}
+                                  </span>
                                 </div>
                                 <div className="mt-1 text-sm font-semibold text-slate-900">
                                   {ev.title}
@@ -1431,7 +1587,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                                       onClick={() => handleFieldEventStatus(p.id, ev.id, 'IN_PROGRESS')}
                                       className="min-h-[32px] rounded-md border border-slate-300 bg-white px-2.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
                                     >
-                                      Start Work
+                                      {t.projects.markEventInProgress}
                                     </button>
                                   )}
                                   <button
@@ -1440,7 +1596,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                                     onClick={() => handleFieldEventStatus(p.id, ev.id, 'RESOLVED')}
                                     className="min-h-[32px] rounded-md bg-emerald-700 px-2.5 text-[11px] font-semibold text-white hover:bg-emerald-800"
                                   >
-                                    Mark Resolved
+                                    {t.projects.markResolved}
                                   </button>
                                 </div>
                               )}
@@ -1448,8 +1604,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
 
                             <p className="leading-relaxed text-slate-700">{ev.notes}</p>
                             <div className="text-[11px] text-slate-500">
-                              Recorded by {ev.recordedByName} ·{' '}
-                              {new Date(ev.eventDate).toLocaleDateString()}
+                              {ev.recordedByName} · {new Date(ev.eventDate).toLocaleDateString()}
                               {ev.locationNote ? ` · ${ev.locationNote}` : ''}
                             </div>
 
@@ -1471,9 +1626,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                 {activeSection === 'photos' && (
                   <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50/70 p-4 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="text-xs text-slate-600">
-                        Upload site photos, completion evidence, or damage inspection images (JPG, PNG, WebP up to 5 MB).
-                      </p>
+                      <p className="text-xs text-slate-600">{t.projects.selectImageLabel}</p>
                       <button
                         type="button"
                         onClick={() => {
@@ -1485,12 +1638,12 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                         className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-rose-800 px-3 text-xs font-semibold text-white hover:bg-rose-900"
                       >
                         <Upload className="h-3.5 w-3.5" />
-                        Upload Photo
+                        {t.projects.uploadPhotoBtn}
                       </button>
                     </div>
 
                     {photos.length === 0 ? (
-                      <p className="text-xs text-slate-500">No photos uploaded for this project yet.</p>
+                      <p className="text-xs text-slate-500">{t.projects.photosEmpty}</p>
                     ) : (
                       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
                         {photos.map((ph) => (
@@ -1506,6 +1659,242 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
         </div>
       )}
 
+      {/* MODAL 0: CREATE NEW PROJECT IN TAMIL, SINHALA, OR ENGLISH (AUTO-TRANSLATED TO ALL 3) */}
+      {showCreateModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-900/50 p-4">
+          <div className="my-8 w-full max-w-2xl rounded-xl border border-slate-200 bg-white p-6">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-base font-semibold text-slate-900">
+                  {t.projects.newProjectTitle}
+                </h3>
+                <p className="mt-0.5 text-xs text-slate-500">{t.projects.newProjectHint}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCreateModal(false)}
+                className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {modalError && (
+              <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-800">
+                {modalError}
+              </div>
+            )}
+
+            <form onSubmit={handleCreateProject} className="mt-4 space-y-4">
+              {submittableAssignments.length > 1 && (
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    {t.address.vaddaram}
+                  </label>
+                  <select
+                    required
+                    value={newVaddaraId}
+                    onChange={(e) => setNewVaddaraId(e.target.value)}
+                    className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                  >
+                    {submittableAssignments.map((a) => (
+                      <option key={a.assignmentId} value={a.geographicUnitId || ''}>
+                        {localizedUnit(
+                          a.geographicUnitNameEn,
+                          a.geographicUnitNameTa,
+                          a.geographicUnitNameSi,
+                          language,
+                          a.geographicUnitCode || ''
+                        )}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  {t.projects.projectTitleLabel}
+                </label>
+                <input
+                  type="text"
+                  required
+                  minLength={3}
+                  value={newTitle}
+                  onChange={(e) => setNewTitle(e.target.value)}
+                  placeholder={t.projects.projectTitlePlaceholder}
+                  className="min-h-[42px] w-full rounded-lg border border-slate-300 px-3 text-sm"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    {t.projects.categoryLabel}
+                  </label>
+                  <select
+                    value={newCategory}
+                    onChange={(e) => setNewCategory(e.target.value)}
+                    className="min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                  >
+                    {ALL_CATEGORIES.map((c) => (
+                      <option key={c} value={c}>
+                        {labelOf(CATEGORY_LABELS, c, language)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    {t.projects.priorityLabel}
+                  </label>
+                  <select
+                    value={newPriority}
+                    onChange={(e) =>
+                      setNewPriority(e.target.value as 'URGENT' | 'HIGH' | 'MEDIUM' | 'LOW')
+                    }
+                    className="min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                  >
+                    {(['URGENT', 'HIGH', 'MEDIUM', 'LOW'] as const).map((pr) => (
+                      <option key={pr} value={pr}>
+                        {labelOf(PRIORITY_LABELS, pr, language)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    {t.projects.projectTypeLabel}
+                  </label>
+                  <input
+                    type="text"
+                    value={newProjectType}
+                    onChange={(e) => setNewProjectType(e.target.value)}
+                    placeholder={t.projects.projectTypePlaceholder}
+                    className="min-h-[40px] w-full rounded-lg border border-slate-300 px-3 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5 space-y-3">
+                <div className="text-xs font-semibold text-slate-800">{t.address.heading}</div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-slate-700">
+                      {t.address.streetLocation}
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      minLength={3}
+                      value={newLocation}
+                      onChange={(e) => setNewLocation(e.target.value)}
+                      className="min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-slate-700">
+                      {t.address.gsDivision}
+                    </label>
+                    <input
+                      type="text"
+                      value={newGsDivision}
+                      onChange={(e) => setNewGsDivision(e.target.value)}
+                      placeholder={t.address.gsPlaceholder}
+                      className="min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    {t.address.landmark}
+                  </label>
+                  <input
+                    type="text"
+                    value={newLandmark}
+                    onChange={(e) => setNewLandmark(e.target.value)}
+                    placeholder={t.address.landmarkPlaceholder}
+                    className="min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    {t.projects.beneficiariesLabel}
+                  </label>
+                  <input
+                    type="text"
+                    value={newBeneficiaries}
+                    onChange={(e) => setNewBeneficiaries(e.target.value)}
+                    placeholder={t.projects.beneficiariesPlaceholder}
+                    className="min-h-[40px] w-full rounded-lg border border-slate-300 px-3 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    {t.projects.householdsLabel}
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={newHouseholds}
+                    onChange={(e) => setNewHouseholds(e.target.value)}
+                    className="min-h-[40px] w-full rounded-lg border border-slate-300 px-3 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  {t.projects.existingProblem}
+                </label>
+                <textarea
+                  rows={2}
+                  required
+                  minLength={5}
+                  value={newProblem}
+                  onChange={(e) => setNewProblem(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 p-2.5 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  {t.projects.proposedSolution}
+                </label>
+                <textarea
+                  rows={2}
+                  required
+                  minLength={5}
+                  value={newSolution}
+                  onChange={(e) => setNewSolution(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 p-2.5 text-sm"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowCreateModal(false)}
+                  className="min-h-[42px] rounded-lg border border-slate-300 px-4 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  {t.common.cancel}
+                </button>
+                <button
+                  type="submit"
+                  disabled={creatingProject}
+                  className="min-h-[42px] rounded-lg bg-rose-800 px-5 text-sm font-semibold text-white hover:bg-rose-900 disabled:opacity-50"
+                >
+                  {creatingProject ? t.projects.creatingProject : t.projects.createProjectSubmit}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* MODAL 1: REQUEST UPDATE (CHANGE APPROVAL WORKFLOW) */}
       {editingProject && (
         <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-900/50 p-4">
@@ -1513,11 +1902,9 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <h3 className="text-base font-semibold text-slate-900">
-                  Request Project Update (Change Approval)
+                  {t.projects.changeModalTitle}
                 </h3>
-                <p className="mt-0.5 text-xs text-slate-500">
-                  Changes are logged as a pending approval request and applied once formally approved.
-                </p>
+                <p className="mt-0.5 text-xs text-slate-500">{t.projects.changeModalHint}</p>
               </div>
               <button
                 type="button"
@@ -1536,7 +1923,9 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
 
             <form onSubmit={handleSubmitChangeRequest} className="mt-4 space-y-4">
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-700">Title</label>
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  {t.projects.projectTitleLabel}
+                </label>
                 <input
                   type="text"
                   required
@@ -1641,7 +2030,9 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-700">Beneficiaries</label>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    {t.projects.beneficiaries}
+                  </label>
                   <input
                     type="text"
                     value={editBeneficiaries}
@@ -1651,7 +2042,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-medium text-slate-700">
-                    Affected Households
+                    {t.projects.householdsLabel}
                   </label>
                   <input
                     type="number"
@@ -1664,7 +2055,9 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-700">Existing Problem</label>
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  {t.projects.existingProblem}
+                </label>
                 <textarea
                   rows={2}
                   required
@@ -1674,7 +2067,9 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-700">Proposed Solution</label>
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  {t.projects.proposedSolution}
+                </label>
                 <textarea
                   rows={2}
                   required
@@ -1685,7 +2080,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
               </div>
               <div>
                 <label className="mb-1 block text-xs font-semibold text-rose-900">
-                  Reason for Change Approval (Mandatory)
+                  {t.projects.reasonForChange}
                 </label>
                 <textarea
                   rows={2}
@@ -1693,7 +2088,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                   minLength={5}
                   value={changeReason}
                   onChange={(e) => setChangeReason(e.target.value)}
-                  placeholder="Explain why these project details need to be updated..."
+                  placeholder={t.projects.reasonForChangePlaceholder}
                   className="w-full rounded-lg border border-rose-300 bg-rose-50/30 p-2.5 text-sm"
                 />
               </div>
@@ -1711,7 +2106,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                   disabled={saving}
                   className="min-h-[42px] rounded-lg bg-rose-800 px-5 text-sm font-semibold text-white hover:bg-rose-900 disabled:opacity-50"
                 >
-                  {saving ? 'Submitting...' : 'Submit for Change Approval'}
+                  {saving ? t.projects.submittingChange : t.projects.submitForApproval}
                 </button>
               </div>
             </form>
@@ -1726,11 +2121,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <h3 className="text-base font-semibold text-slate-900">
-                  {eventType === 'FIELD_VISIT'
-                    ? 'Log Field Visit'
-                    : eventType === 'MAINTENANCE'
-                    ? 'Log Maintenance Record'
-                    : 'Submit Post-Completion Damage Report'}
+                  {labelOf(EVENT_TYPE_LABELS, eventType, language)}
                 </h3>
                 <p className="mt-0.5 text-xs text-slate-500">{eventProject.title}</p>
               </div>
@@ -1752,7 +2143,9 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
             <form onSubmit={handleSubmitFieldEvent} className="mt-4 space-y-3.5">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-700">Record Type</label>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    {t.projects.eventTypeLabel}
+                  </label>
                   <select
                     value={eventType}
                     onChange={(e) =>
@@ -1760,13 +2153,21 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                     }
                     className="min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
                   >
-                    <option value="FIELD_VISIT">Field Visit</option>
-                    <option value="MAINTENANCE">Maintenance</option>
-                    <option value="DAMAGE_REPORT">Damage Report</option>
+                    <option value="FIELD_VISIT">
+                      {labelOf(EVENT_TYPE_LABELS, 'FIELD_VISIT', language)}
+                    </option>
+                    <option value="MAINTENANCE">
+                      {labelOf(EVENT_TYPE_LABELS, 'MAINTENANCE', language)}
+                    </option>
+                    <option value="DAMAGE_REPORT">
+                      {labelOf(EVENT_TYPE_LABELS, 'DAMAGE_REPORT', language)}
+                    </option>
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-700">Date</label>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    {t.projects.eventDateLabel}
+                  </label>
                   <input
                     type="date"
                     value={eventDate}
@@ -1778,7 +2179,9 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
 
               {eventType !== 'FIELD_VISIT' && (
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-slate-700">Severity</label>
+                  <label className="mb-1 block text-xs font-medium text-slate-700">
+                    {t.projects.eventSeverityLabel}
+                  </label>
                   <select
                     value={eventSeverity}
                     onChange={(e) =>
@@ -1786,36 +2189,33 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                     }
                     className="min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
                   >
-                    <option value="LOW">Low</option>
-                    <option value="MEDIUM">Medium</option>
-                    <option value="HIGH">High</option>
-                    <option value="CRITICAL">Critical</option>
+                    {(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'] as const).map((sev) => (
+                      <option key={sev} value={sev}>
+                        {labelOf(SEVERITY_LABELS, sev, language)}
+                      </option>
+                    ))}
                   </select>
                 </div>
               )}
 
               <div>
-                <label className="mb-1 block text-xs font-medium text-slate-700">Summary Title</label>
+                <label className="mb-1 block text-xs font-medium text-slate-700">
+                  {t.projects.eventTitleLabel}
+                </label>
                 <input
                   type="text"
                   required
                   minLength={3}
                   value={eventTitle}
                   onChange={(e) => setEventTitle(e.target.value)}
-                  placeholder={
-                    eventType === 'DAMAGE_REPORT'
-                      ? 'e.g. Culvert wingwall crack after heavy rain'
-                      : eventType === 'MAINTENANCE'
-                      ? 'e.g. Quarterly drain desilting & grate cleaning'
-                      : 'e.g. Community site inspection with divisional officer'
-                  }
+                  placeholder={t.projects.eventTitlePlaceholder}
                   className="min-h-[40px] w-full rounded-lg border border-slate-300 px-3 text-sm"
                 />
               </div>
 
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-700">
-                  Observations / Details
+                  {t.projects.eventNotesLabel}
                 </label>
                 <textarea
                   rows={3}
@@ -1823,27 +2223,27 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                   minLength={5}
                   value={eventNotes}
                   onChange={(e) => setEventNotes(e.target.value)}
-                  placeholder="Describe site findings, damage extent, or maintenance work needed..."
+                  placeholder={t.projects.eventNotesPlaceholder}
                   className="w-full rounded-lg border border-slate-300 p-2.5 text-sm"
                 />
               </div>
 
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-700">
-                  Specific Spot / Landmark (Optional)
+                  {t.projects.eventLocationLabel}
                 </label>
                 <input
                   type="text"
                   value={eventLocationNote}
                   onChange={(e) => setEventLocationNote(e.target.value)}
-                  placeholder="e.g. Near culvert #2 by school gate"
+                  placeholder={t.address.landmarkPlaceholder}
                   className="min-h-[40px] w-full rounded-lg border border-slate-300 px-3 text-sm"
                 />
               </div>
 
               <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2">
                 <label className="block text-xs font-medium text-slate-700">
-                  Attach Photo Evidence (Optional — JPG, PNG, WebP up to 5 MB)
+                  {t.projects.eventAttachPhoto}
                 </label>
                 <input
                   type="file"
@@ -1856,7 +2256,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                     type="text"
                     value={eventPhotoCaption}
                     onChange={(e) => setEventPhotoCaption(e.target.value)}
-                    placeholder="Photo caption (optional)"
+                    placeholder={t.projects.eventPhotoCaption}
                     className="min-h-[36px] w-full rounded-lg border border-slate-300 bg-white px-3 text-xs"
                   />
                 )}
@@ -1875,7 +2275,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                   disabled={savingEvent}
                   className="min-h-[40px] rounded-lg bg-rose-800 px-5 text-sm font-semibold text-white hover:bg-rose-900 disabled:opacity-50"
                 >
-                  {savingEvent ? 'Saving...' : 'Save Record'}
+                  {savingEvent ? t.profile.saving : t.projects.saveEvent}
                 </button>
               </div>
             </form>
@@ -1889,7 +2289,9 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
           <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-6">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
-                <h3 className="text-base font-semibold text-slate-900">Upload Project Photo</h3>
+                <h3 className="text-base font-semibold text-slate-900">
+                  {t.projects.photoModalTitle}
+                </h3>
                 <p className="mt-0.5 text-xs text-slate-500">{uploadPhotoProject.title}</p>
               </div>
               <button
@@ -1910,7 +2312,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
             <form onSubmit={handleUploadStandalonePhoto} className="mt-4 space-y-3.5">
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-700">
-                  Select Image (JPG, PNG, WebP — max 5 MB)
+                  {t.projects.selectImageLabel}
                 </label>
                 <input
                   type="file"
@@ -1922,13 +2324,13 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
               </div>
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-700">
-                  Caption / Description
+                  {t.projects.captionLabel}
                 </label>
                 <input
                   type="text"
                   value={photoCaption}
                   onChange={(e) => setPhotoCaption(e.target.value)}
-                  placeholder="e.g. Site photo after completion / flood damage near culvert"
+                  placeholder={t.projects.captionPlaceholder}
                   className="min-h-[40px] w-full rounded-lg border border-slate-300 px-3 text-sm"
                 />
               </div>
@@ -1945,7 +2347,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                   disabled={uploadingPhoto || !photoFile}
                   className="min-h-[40px] rounded-lg bg-rose-800 px-5 text-sm font-semibold text-white hover:bg-rose-900 disabled:opacity-50"
                 >
-                  {uploadingPhoto ? 'Uploading...' : 'Upload Photo'}
+                  {uploadingPhoto ? t.projects.uploading : t.projects.uploadNow}
                 </button>
               </div>
             </form>

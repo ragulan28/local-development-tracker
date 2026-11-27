@@ -84,6 +84,8 @@ export interface ScopedUserDTO {
 export interface ProjectDTO {
   id: string;
   title: string;
+  originalTitle?: string;
+  sourceLanguage?: LanguageCode;
   category: string;
   projectType: string | null;
   vaddaraId: string;

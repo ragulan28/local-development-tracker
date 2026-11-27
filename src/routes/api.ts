@@ -7,6 +7,7 @@ import {
   languageSchema,
   loginSchema,
   phoneSchema,
+  projectCategories,
   resetPasswordSchema,
   updateUserStatusSchema,
   verificationDecisionSchema,
@@ -47,6 +48,7 @@ import {
 import {
   answerProjectDoubt,
   askProjectDoubt,
+  createDirectProject,
   createProjectFieldEvent,
   getAuthorizedAttachmentFile,
   listScopedProjects,
@@ -328,10 +330,57 @@ apiRouter.get('/projects', requireAuth, async (req: AuthRequest, res: Response) 
       hasOpenDamage: q.hasOpenDamage === 'true' ? true : undefined,
       hasPendingChange: q.hasPendingChange === 'true' ? true : undefined,
     };
-    const items = await listScopedProjects(req.authUser!.assignments, filters);
-    res.json({ projects: items });
+    const requestedLang =
+      typeof q.lang === 'string' && ['en', 'ta', 'si'].includes(q.lang)
+        ? (q.lang as 'en' | 'ta' | 'si')
+        : req.authUser!.preferredLanguage;
+    const items = await listScopedProjects(req.authUser!.assignments, filters, requestedLang);
+    res.json({ projects: items, language: requestedLang });
   } catch (error) {
     sendError(res, error, 'Failed to load projects.');
+  }
+});
+
+apiRouter.post('/projects', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const parsed = z
+      .object({
+        vaddaraId: z.string().uuid().nullable().optional(),
+        title: z.string().trim().min(3).max(200),
+        category: z.enum(projectCategories),
+        projectType: z.string().trim().max(120).nullable().optional(),
+        gsDivision: z.string().trim().max(160).nullable().optional(),
+        locationDescription: z.string().trim().min(3).max(300),
+        landmark: z.string().trim().max(200).nullable().optional(),
+        existingProblem: z.string().trim().min(5).max(2500),
+        proposedSolution: z.string().trim().min(5).max(2500),
+        beneficiaries: z.string().trim().max(300).nullable().optional(),
+        affectedHouseholds: z.number().int().nonnegative().nullable().optional(),
+        communityPriority: z.enum(['URGENT', 'HIGH', 'MEDIUM', 'LOW']).optional(),
+      })
+      .parse(req.body);
+
+    const project = await createDirectProject({
+      actorUserId: req.authUser!.id,
+      actorAssignments: req.authUser!.assignments,
+      preferredLanguage: req.authUser!.preferredLanguage,
+      vaddaraId: parsed.vaddaraId ?? null,
+      title: parsed.title,
+      category: parsed.category,
+      projectType: parsed.projectType ?? null,
+      gsDivision: parsed.gsDivision ?? null,
+      locationDescription: parsed.locationDescription,
+      landmark: parsed.landmark ?? null,
+      existingProblem: parsed.existingProblem,
+      proposedSolution: parsed.proposedSolution,
+      beneficiaries: parsed.beneficiaries ?? null,
+      affectedHouseholds: parsed.affectedHouseholds ?? null,
+      communityPriority: parsed.communityPriority,
+      ipAddress: getClientIp(req),
+    });
+    res.status(201).json({ project });
+  } catch (error) {
+    sendError(res, error, 'Could not create project.');
   }
 });
 

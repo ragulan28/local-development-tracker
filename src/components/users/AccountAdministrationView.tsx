@@ -1,9 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import { KeyRound, ShieldAlert, UserCheck, UserPlus, UserX } from 'lucide-react';
 import { apiFetch } from '../../lib/api-client.ts';
-import { getUnitName, ROLE_LABELS, TRANSLATIONS } from '../../lib/i18n.ts';
+import { GEO_LEVEL_LABELS, getUnitName, ROLE_LABELS, TRANSLATIONS } from '../../lib/i18n.ts';
 import {
   GeographicUnitDTO,
+  GeoLevel,
   LanguageCode,
   RoleCode,
   ScopedUserDTO,
@@ -36,7 +37,7 @@ const DELEGATED_MAP: Record<RoleCode, RoleCode[]> = {
   BOARD_MEMBER: [],
 };
 
-const EXPECTED_LEVEL: Record<RoleCode, string | null> = {
+const EXPECTED_LEVEL: Record<RoleCode, GeoLevel | null> = {
   SUPER_ADMIN: null,
   COUNTRY_COORDINATOR: 'COUNTRY',
   PROVINCIAL_COORDINATOR: 'PROVINCE',
@@ -127,7 +128,7 @@ export const AccountAdministrationView: React.FC<AccountAdministrationViewProps>
       setPassword('');
       setFeedback({
         type: 'success',
-        message: 'Authorized account created and recorded in audit trail.',
+        message: t.users.createdToast,
       });
       onRefresh();
     } catch (err) {
@@ -157,7 +158,7 @@ export const AccountAdministrationView: React.FC<AccountAdministrationViewProps>
       setAltReason('');
       setFeedback({
         type: 'success',
-        message: 'Alternate Vaddara President appointed and logged in audit trail.',
+        message: t.users.altAppointedToast,
       });
       onRefresh();
     } catch (err) {
@@ -198,7 +199,7 @@ export const AccountAdministrationView: React.FC<AccountAdministrationViewProps>
       setNewPassword('');
       setFeedback({
         type: 'success',
-        message: 'Account management action saved and audited.',
+        message: t.users.actionSavedToast,
       });
       onRefresh();
     } catch (err) {
@@ -230,29 +231,29 @@ export const AccountAdministrationView: React.FC<AccountAdministrationViewProps>
         <section className="rounded-xl border border-slate-200 bg-white p-6">
           <div className="flex items-center gap-2">
             <UserPlus className="h-5 w-5 text-rose-800" />
-            <h2 className="text-base font-semibold text-slate-900">
-              Create Delegated User Account
-            </h2>
+            <h2 className="text-base font-semibold text-slate-900">{t.users.createHeading}</h2>
           </div>
-          <p className="mt-1 text-xs text-slate-600">
-            Strictly enforced by server-side hierarchy policy. You can create accounts only for subordinate roles within your authorized geographic scope.
-          </p>
+          <p className="mt-1 text-xs text-slate-600">{t.users.createHint}</p>
 
           <form onSubmit={handleCreateUser} className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700">Full Name</label>
+              <label className="mb-1 block text-xs font-medium text-slate-700">
+                {t.users.fullName}
+              </label>
               <input
                 type="text"
                 required
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
-                placeholder="e.g. K. Sivanesan"
+                placeholder="K. Sivanesan"
                 className="min-h-[44px] w-full rounded-lg border border-slate-300 px-3 text-sm"
               />
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700">Mobile Phone</label>
+              <label className="mb-1 block text-xs font-medium text-slate-700">
+                {t.users.mobileNumber}
+              </label>
               <input
                 type="tel"
                 required
@@ -264,20 +265,24 @@ export const AccountAdministrationView: React.FC<AccountAdministrationViewProps>
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700">Temporary Password</label>
+              <label className="mb-1 block text-xs font-medium text-slate-700">
+                {t.users.initialPassword}
+              </label>
               <input
                 type="password"
                 required
                 minLength={8}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Min 8 characters"
+                placeholder="••••••••"
                 className="min-h-[44px] w-full rounded-lg border border-slate-300 px-3 text-sm"
               />
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700">Authorized Role</label>
+              <label className="mb-1 block text-xs font-medium text-slate-700">
+                {t.users.role}
+              </label>
               <select
                 value={roleCode}
                 onChange={(e) => {
@@ -297,7 +302,8 @@ export const AccountAdministrationView: React.FC<AccountAdministrationViewProps>
             {EXPECTED_LEVEL[roleCode] && (
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-700">
-                  Geographic Scope ({EXPECTED_LEVEL[roleCode]})
+                  {t.users.geographicUnit} (
+                  {GEO_LEVEL_LABELS[EXPECTED_LEVEL[roleCode]!][language]})
                 </label>
                 <select
                   required
@@ -315,7 +321,9 @@ export const AccountAdministrationView: React.FC<AccountAdministrationViewProps>
             )}
 
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700">Preferred Language</label>
+              <label className="mb-1 block text-xs font-medium text-slate-700">
+                {t.users.preferredLanguage}
+              </label>
               <select
                 value={preferredLanguage}
                 onChange={(e) => setPreferredLanguage(e.target.value as LanguageCode)}
@@ -333,7 +341,7 @@ export const AccountAdministrationView: React.FC<AccountAdministrationViewProps>
                 disabled={submitting}
                 className="min-h-[44px] rounded-lg bg-rose-800 px-5 text-sm font-semibold text-white hover:bg-rose-900 disabled:opacity-50"
               >
-                {submitting ? 'Creating...' : 'Create Account'}
+                {submitting ? t.users.creating : t.users.createButton}
               </button>
             </div>
           </form>
@@ -346,23 +354,23 @@ export const AccountAdministrationView: React.FC<AccountAdministrationViewProps>
           <div className="flex items-center gap-2">
             <ShieldAlert className="h-5 w-5 text-amber-700" />
             <h2 className="text-base font-semibold text-slate-900">
-              Appoint Alternate Vaddara President
+              {t.users.appointAltHeading}
             </h2>
           </div>
-          <p className="mt-1 text-xs text-slate-600">
-            Authorized strictly for the District Coordinator within their district scope. Every appointment is logged with its official reason.
-          </p>
+          <p className="mt-1 text-xs text-slate-600">{t.users.appointAltHint}</p>
 
           <form onSubmit={handleAppointAlternate} className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700">Target Active User</label>
+              <label className="mb-1 block text-xs font-medium text-slate-700">
+                {t.users.selectUser}
+              </label>
               <select
                 required
                 value={altUserId}
                 onChange={(e) => setAltUserId(e.target.value)}
                 className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
               >
-                <option value="">Select user in district...</option>
+                <option value="">—</option>
                 {scopedUsers
                   .filter((u) => u.isActive && u.id !== user.id)
                   .map((u) => (
@@ -374,7 +382,9 @@ export const AccountAdministrationView: React.FC<AccountAdministrationViewProps>
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700">Target Vaddara</label>
+              <label className="mb-1 block text-xs font-medium text-slate-700">
+                {t.users.selectVaddara}
+              </label>
               <select
                 required
                 value={altVaddaraId || districtVaddaras[0]?.id || ''}
@@ -390,14 +400,15 @@ export const AccountAdministrationView: React.FC<AccountAdministrationViewProps>
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-medium text-slate-700">Official Appointment Reason</label>
+              <label className="mb-1 block text-xs font-medium text-slate-700">
+                {t.users.appointmentReason}
+              </label>
               <input
                 type="text"
                 required
                 minLength={5}
                 value={altReason}
                 onChange={(e) => setAltReason(e.target.value)}
-                placeholder="e.g. Temporary absence or appeal review"
                 className="min-h-[44px] w-full rounded-lg border border-slate-300 px-3 text-sm"
               />
             </div>
@@ -408,7 +419,7 @@ export const AccountAdministrationView: React.FC<AccountAdministrationViewProps>
                 disabled={submitting}
                 className="min-h-[44px] rounded-lg bg-slate-900 px-5 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
               >
-                Record Alternate Appointment
+                {t.users.appointButton}
               </button>
             </div>
           </form>
@@ -419,7 +430,7 @@ export const AccountAdministrationView: React.FC<AccountAdministrationViewProps>
       <section className="rounded-xl border border-slate-200 bg-white">
         <div className="border-b border-slate-200 px-6 py-4">
           <h2 className="text-base font-semibold text-slate-900">
-            Accounts in Your Authorized Scope ({scopedUsers.length})
+            {t.users.directoryHeading} ({scopedUsers.length})
           </h2>
         </div>
 
@@ -427,10 +438,14 @@ export const AccountAdministrationView: React.FC<AccountAdministrationViewProps>
           <table className="w-full text-left text-sm">
             <thead className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-600">
               <tr>
-                <th className="px-6 py-3">Name &amp; Phone</th>
-                <th className="px-4 py-3">Role &amp; Geographic Scope</th>
-                <th className="px-4 py-3">Status</th>
-                <th className="px-6 py-3 text-right">Actions</th>
+                <th className="px-6 py-3">
+                  {t.users.fullName} / {t.users.mobileNumber}
+                </th>
+                <th className="px-4 py-3">
+                  {t.users.role} / {t.users.geographicUnit}
+                </th>
+                <th className="px-4 py-3">{t.common.active}</th>
+                <th className="px-6 py-3 text-right">{t.users.confirmAction}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -443,15 +458,21 @@ export const AccountAdministrationView: React.FC<AccountAdministrationViewProps>
                     </div>
                   </td>
                   <td className="px-4 py-3.5 text-xs text-slate-700">
-                    {u.assignments.map((a) => (
-                      <div key={a.assignmentId}>
-                        <span className="font-medium">{ROLE_LABELS[a.roleCode][language]}</span>
-                        {a.isAlternateAppointment && ' (Alternate)'}
-                        {a.geographicUnitNameEn && (
-                          <span className="text-slate-500"> · {a.geographicUnitNameEn}</span>
-                        )}
-                      </div>
-                    ))}
+                    {u.assignments.map((a) => {
+                      const geoName =
+                        language === 'ta'
+                          ? a.geographicUnitNameTa || a.geographicUnitNameEn
+                          : language === 'si'
+                          ? a.geographicUnitNameSi || a.geographicUnitNameEn
+                          : a.geographicUnitNameEn;
+                      return (
+                        <div key={a.assignmentId}>
+                          <span className="font-medium">{ROLE_LABELS[a.roleCode][language]}</span>
+                          {a.isAlternateAppointment && ` ${t.profile.alternateAppointment}`}
+                          {geoName && <span className="text-slate-500"> · {geoName}</span>}
+                        </div>
+                      );
+                    })}
                   </td>
                   <td className="px-4 py-3.5 text-xs">
                     <span className={u.isActive ? 'font-medium text-emerald-700' : 'font-medium text-red-700'}>
@@ -471,7 +492,7 @@ export const AccountAdministrationView: React.FC<AccountAdministrationViewProps>
                           className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-slate-200 px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
                         >
                           <KeyRound className="h-3.5 w-3.5" />
-                          Reset
+                          {t.users.resetPassword}
                         </button>
                         <button
                           type="button"
@@ -484,12 +505,12 @@ export const AccountAdministrationView: React.FC<AccountAdministrationViewProps>
                           {u.isActive ? (
                             <>
                               <UserX className="h-3.5 w-3.5 text-red-600" />
-                              Deactivate
+                              {t.users.deactivate}
                             </>
                           ) : (
                             <>
                               <UserCheck className="h-3.5 w-3.5 text-emerald-700" />
-                              Activate
+                              {t.users.activate}
                             </>
                           )}
                         </button>
@@ -512,8 +533,8 @@ export const AccountAdministrationView: React.FC<AccountAdministrationViewProps>
           >
             <h3 className="text-base font-semibold text-slate-900">
               {actionModal.type === 'RESET'
-                ? `Reset Password — ${actionModal.target.fullName}`
-                : `${actionModal.target.isActive ? 'Deactivate' : 'Activate'} Account — ${
+                ? `${t.users.resetPassword} — ${actionModal.target.fullName}`
+                : `${actionModal.target.isActive ? t.users.deactivate : t.users.activate} — ${
                     actionModal.target.fullName
                   }`}
             </h3>
@@ -522,7 +543,7 @@ export const AccountAdministrationView: React.FC<AccountAdministrationViewProps>
               {actionModal.type === 'RESET' && (
                 <div>
                   <label className="mb-1 block text-xs font-medium text-slate-700">
-                    New Temporary Password
+                    {t.users.newPasswordLabel}
                   </label>
                   <input
                     type="password"
@@ -537,7 +558,7 @@ export const AccountAdministrationView: React.FC<AccountAdministrationViewProps>
 
               <div>
                 <label className="mb-1 block text-xs font-medium text-slate-700">
-                  Audit Reason (Mandatory)
+                  {t.users.actionReasonLabel}
                 </label>
                 <input
                   type="text"
@@ -545,7 +566,6 @@ export const AccountAdministrationView: React.FC<AccountAdministrationViewProps>
                   minLength={3}
                   value={actionReason}
                   onChange={(e) => setActionReason(e.target.value)}
-                  placeholder="Enter reason for audit record..."
                   className="min-h-[44px] w-full rounded-lg border border-slate-300 px-3 text-sm"
                 />
               </div>
@@ -564,7 +584,7 @@ export const AccountAdministrationView: React.FC<AccountAdministrationViewProps>
                 disabled={submitting}
                 className="min-h-[40px] rounded-lg bg-rose-800 px-4 text-xs font-semibold text-white hover:bg-rose-900"
               >
-                Confirm Action
+                {t.users.confirmAction}
               </button>
             </div>
           </form>

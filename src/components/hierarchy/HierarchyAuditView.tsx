@@ -1,5 +1,5 @@
 import React from 'react';
-import { getUnitName } from '../../lib/i18n.ts';
+import { GEO_LEVEL_LABELS, getUnitName, TRANSLATIONS } from '../../lib/i18n.ts';
 import { AuditLogDTO, GeographicUnitDTO, LanguageCode } from '../../types/app.ts';
 
 interface HierarchyAuditViewProps {
@@ -23,16 +23,14 @@ export const HierarchyAuditView: React.FC<HierarchyAuditViewProps> = ({
   units,
   auditLogs,
 }) => {
+  const t = TRANSLATIONS[language];
+
   if (mode === 'hierarchy') {
     return (
       <section className="rounded-xl border border-slate-200 bg-white">
         <div className="border-b border-slate-200 px-6 py-4">
-          <h1 className="text-base font-semibold text-slate-900">
-            Organizational &amp; Geographic Hierarchy
-          </h1>
-          <p className="mt-0.5 text-xs text-slate-600">
-            Country → Province → District → Division → Vaddara lineage within your authorized scope.
-          </p>
+          <h1 className="text-base font-semibold text-slate-900">{t.hierarchy.title}</h1>
+          <p className="mt-0.5 text-xs text-slate-600">{t.hierarchy.subtitle}</p>
         </div>
 
         <div className="divide-y divide-slate-100 px-6 py-2">
@@ -48,13 +46,13 @@ export const HierarchyAuditView: React.FC<HierarchyAuditViewProps> = ({
                   {getUnitName(u, language)}
                 </div>
                 <div className="text-xs text-slate-500">
-                  <span>{u.level}</span>
+                  <span>{GEO_LEVEL_LABELS[u.level]?.[language] || u.level}</span>
                   <span aria-hidden="true"> · </span>
                   <span className="font-mono">{u.code}</span>
                   {u.isDemo && (
                     <>
                       <span aria-hidden="true"> · </span>
-                      <span>Demo</span>
+                      <span>{t.common.demoTag}</span>
                     </>
                   )}
                 </div>
@@ -70,21 +68,19 @@ export const HierarchyAuditView: React.FC<HierarchyAuditViewProps> = ({
   return (
     <section className="rounded-xl border border-slate-200 bg-white">
       <div className="border-b border-slate-200 px-6 py-4">
-        <h1 className="text-base font-semibold text-slate-900">Immutable Governance Audit Trail</h1>
-        <p className="mt-0.5 text-xs text-slate-600">
-          Records every authentication event, account administration change, alternate appointment, and formal governance decision.
-        </p>
+        <h1 className="text-base font-semibold text-slate-900">{t.hierarchy.auditTitle}</h1>
+        <p className="mt-0.5 text-xs text-slate-600">{t.hierarchy.auditSubtitle}</p>
       </div>
 
       <div className="overflow-x-auto">
         <table className="w-full text-left text-xs">
           <thead className="border-b border-slate-200 bg-slate-50 font-medium text-slate-600">
             <tr>
-              <th className="px-6 py-3">Timestamp</th>
-              <th className="px-4 py-3">Actor</th>
-              <th className="px-4 py-3">Action</th>
-              <th className="px-4 py-3">Target</th>
-              <th className="px-6 py-3">Reason / Details</th>
+              <th className="px-6 py-3">{t.hierarchy.colTimestamp}</th>
+              <th className="px-4 py-3">{t.hierarchy.colActor}</th>
+              <th className="px-4 py-3">{t.hierarchy.colAction}</th>
+              <th className="px-4 py-3">{t.hierarchy.colTarget}</th>
+              <th className="px-6 py-3">{t.hierarchy.colDetails}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -94,7 +90,9 @@ export const HierarchyAuditView: React.FC<HierarchyAuditViewProps> = ({
                   {new Date(log.createdAt).toLocaleString()}
                 </td>
                 <td className="px-4 py-3">
-                  <div className="font-medium text-slate-900">{log.actorName || 'System'}</div>
+                  <div className="font-medium text-slate-900">
+                    {log.actorName || t.dashboard.systemActor}
+                  </div>
                   {log.actorPhone && (
                     <div className="font-mono text-[11px] text-slate-500 tabular-nums">
                       {log.actorPhone}

@@ -211,7 +211,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
 
             <div className="my-5 flex items-center gap-3">
               <div className="h-px flex-1 bg-slate-200" />
-              <span className="text-xs text-slate-500">or</span>
+              <span className="text-xs text-slate-500">{t.login.orDivider}</span>
               <div className="h-px flex-1 bg-slate-200" />
             </div>
 
@@ -240,7 +240,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                 onClick={() => setShowDemoList((prev) => !prev)}
                 className="min-h-[40px] rounded-lg border border-slate-200 px-3 text-xs font-medium text-slate-700 hover:bg-slate-50"
               >
-                {showDemoList ? 'Hide' : 'Show'}
+                {showDemoList ? t.login.hide : t.login.show}
               </button>
             </div>
 
@@ -263,7 +263,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
                     </div>
                     <div className="flex items-center gap-3 font-mono text-xs text-slate-600 tabular-nums">
                       <span>{acc.phoneNumber}</span>
-                      <span className="font-sans font-medium text-rose-800">Use</span>
+                      <span className="font-sans font-medium text-rose-800">{t.login.useAccount}</span>
                     </div>
                   </button>
                 ))}
@@ -273,11 +273,9 @@ export const LoginView: React.FC<LoginViewProps> = ({
             <div className="mt-5 border-t border-slate-100 pt-4 text-xs leading-relaxed text-slate-500">
               <div className="flex items-center gap-2 font-medium text-slate-700">
                 <Users className="h-4 w-4 text-slate-500" />
-                <span>Confirmed Governance Separation</span>
+                <span>{t.login.governanceHeading}</span>
               </div>
-              <p className="mt-1">
-                General community members do not hold accounts. Authorized Vaddara Sabai Board Members submit proposals; only Vaddara Presidents formally verify or reject proposals; System Administrators manage accounts without political verification authority.
-              </p>
+              <p className="mt-1">{t.login.governanceBody}</p>
             </div>
           </div>
         </section>

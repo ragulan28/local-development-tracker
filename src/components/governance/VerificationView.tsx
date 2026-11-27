@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { CheckCircle2, MapPin, XCircle } from 'lucide-react';
 import { apiFetch } from '../../lib/api-client.ts';
-import { TRANSLATIONS } from '../../lib/i18n.ts';
+import { CHANGE_FIELD_LABELS_I18N, labelOf, TRANSLATIONS } from '../../lib/i18n.ts';
 import { LanguageCode, ProjectDTO, UserProfileDTO } from '../../types/app.ts';
 
 interface VerificationViewProps {
@@ -57,9 +57,7 @@ export const VerificationView: React.FC<VerificationViewProps> = ({
       setFeedback({
         type: 'success',
         message:
-          decision === 'VERIFY'
-            ? 'Formal verification recorded and written to audit trail.'
-            : 'Formal rejection with reason recorded in audit trail.',
+          decision === 'VERIFY' ? t.governance.verifiedToast : t.governance.rejectedToast,
       });
       onRefresh();
     } catch (err) {
@@ -93,8 +91,8 @@ export const VerificationView: React.FC<VerificationViewProps> = ({
         type: 'success',
         message:
           decision === 'APPROVE'
-            ? 'Detail change request approved and applied to the project.'
-            : 'Detail change request rejected and recorded in audit trail.',
+            ? t.governance.changeApprovedToast
+            : t.governance.changeRejectedToast,
       });
       onRefresh();
     } catch (err) {
@@ -131,10 +129,10 @@ export const VerificationView: React.FC<VerificationViewProps> = ({
         <section className="rounded-xl border border-amber-300 bg-white overflow-hidden">
           <div className="border-b border-amber-200 bg-amber-50 px-5 py-3.5">
             <h2 className="text-sm font-semibold text-amber-950">
-              Pending Detail Change Approvals ({pendingChangeItems.length})
+              {t.governance.pendingChangeApprovals} ({pendingChangeItems.length})
             </h2>
             <p className="mt-0.5 text-xs text-amber-900/80">
-              Review field-by-field differences before approving updates to existing project details.
+              {t.governance.pendingChangeApprovalsHint}
             </p>
           </div>
           <div className="divide-y divide-slate-200">
@@ -143,11 +141,13 @@ export const VerificationView: React.FC<VerificationViewProps> = ({
                 <div>
                   <div className="text-sm font-semibold text-slate-900">{project.title}</div>
                   <div className="mt-0.5 text-xs text-slate-500">
-                    Requested by {request.requestedByName} ·{' '}
+                    {t.governance.requestedBy} {request.requestedByName} ·{' '}
                     {new Date(request.createdAt).toLocaleString()}
                   </div>
                   <div className="mt-1.5 text-xs text-slate-800">
-                    <span className="font-medium text-slate-600">Change Reason: </span>
+                    <span className="font-medium text-slate-600">
+                      {t.governance.changeReason}:{' '}
+                    </span>
                     {request.reason}
                   </div>
                 </div>
@@ -155,7 +155,9 @@ export const VerificationView: React.FC<VerificationViewProps> = ({
                 <div className="divide-y divide-slate-100 rounded-lg border border-slate-200 bg-slate-50/70 text-xs">
                   {Object.entries(request.proposedChanges).map(([field, nextVal]) => (
                     <div key={field} className="grid grid-cols-1 gap-1 px-3 py-2 sm:grid-cols-3">
-                      <div className="font-medium text-slate-600">{field}</div>
+                      <div className="font-medium text-slate-600">
+                        {labelOf(CHANGE_FIELD_LABELS_I18N, field, language, field)}
+                      </div>
                       <div className="text-slate-500 line-through">
                         {String(request.previousSnapshot[field] ?? '—')}
                       </div>
@@ -172,7 +174,7 @@ export const VerificationView: React.FC<VerificationViewProps> = ({
                     className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-emerald-700 px-4 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
                   >
                     <CheckCircle2 className="h-4 w-4" />
-                    Approve & Apply Change
+                    {t.governance.approveApplyChange}
                   </button>
                   <button
                     type="button"
@@ -186,7 +188,7 @@ export const VerificationView: React.FC<VerificationViewProps> = ({
                     className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-red-300 bg-white px-4 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
                   >
                     <XCircle className="h-4 w-4" />
-                    Reject Change
+                    {t.governance.rejectChange}
                   </button>
                 </div>
 
@@ -196,7 +198,7 @@ export const VerificationView: React.FC<VerificationViewProps> = ({
                       rows={2}
                       value={changeRejectReason}
                       onChange={(e) => setChangeRejectReason(e.target.value)}
-                      placeholder="Mandatory reason for rejecting this change request..."
+                      placeholder={t.governance.rejectChangePlaceholder}
                       className="w-full rounded-lg border border-slate-300 bg-white p-2.5 text-xs"
                     />
                     <div className="flex justify-end gap-2">
@@ -213,7 +215,7 @@ export const VerificationView: React.FC<VerificationViewProps> = ({
                         onClick={() => reviewChangeRequest(project.id, request.id, 'REJECT')}
                         className="min-h-[36px] rounded-lg bg-red-700 px-3.5 text-xs font-semibold text-white hover:bg-red-800 disabled:opacity-50"
                       >
-                        Confirm Reject Change
+                        {t.governance.confirmRejectChange}
                       </button>
                     </div>
                   </div>
@@ -227,7 +229,7 @@ export const VerificationView: React.FC<VerificationViewProps> = ({
       {/* Section 2: Formal Proposal Verification Queue */}
       {pendingProjects.length === 0 ? (
         <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-600">
-          No submitted proposals awaiting formal Vaddara President verification.
+          {t.governance.noPendingProposals}
         </div>
       ) : (
         <div className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
@@ -262,7 +264,9 @@ export const VerificationView: React.FC<VerificationViewProps> = ({
                 <div className="flex flex-col gap-1">
                   <h2 className="text-base font-semibold text-slate-900">{p.title}</h2>
                   <div className="text-xs text-slate-500">
-                    <span>Submitted by {p.submitterName}</span>
+                    <span>
+                      {t.governance.submittedBy} {p.submitterName}
+                    </span>
                     <span aria-hidden="true"> · </span>
                     <span className="font-mono tabular-nums">
                       {new Date(p.createdAt).toLocaleDateString()}
@@ -313,11 +317,15 @@ export const VerificationView: React.FC<VerificationViewProps> = ({
 
                 <div className="mt-3 grid grid-cols-1 gap-4 text-sm sm:grid-cols-2">
                   <div>
-                    <span className="text-xs font-medium text-slate-500">Problem</span>
+                    <span className="text-xs font-medium text-slate-500">
+                      {t.governance.problem}
+                    </span>
                     <p className="mt-1 text-slate-800">{p.existingProblem}</p>
                   </div>
                   <div>
-                    <span className="text-xs font-medium text-slate-500">Proposed Solution</span>
+                    <span className="text-xs font-medium text-slate-500">
+                      {t.governance.proposedSolution}
+                    </span>
                     <p className="mt-1 text-slate-800">{p.proposedSolution}</p>
                   </div>
                 </div>
@@ -374,7 +382,7 @@ export const VerificationView: React.FC<VerificationViewProps> = ({
                         onClick={() => submitDecision(p.id, 'REJECT')}
                         className="min-h-[40px] rounded-lg bg-red-700 px-4 text-xs font-semibold text-white hover:bg-red-800 disabled:opacity-50"
                       >
-                        Confirm Formal Rejection
+                        {t.governance.confirmFormalReject}
                       </button>
                     </div>
                   </div>

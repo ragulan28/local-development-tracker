@@ -18,7 +18,15 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { apiDownloadFile, apiFetch } from '../../lib/api-client.ts';
-import { DOCUMENT_TEMPLATES_UI, ROLE_LABELS, TRANSLATIONS } from '../../lib/i18n.ts';
+import {
+  CATEGORY_LABELS,
+  DOCUMENT_TEMPLATES_UI,
+  labelOf,
+  PRIORITY_LABELS,
+  ROLE_LABELS,
+  STATUS_LABELS,
+  TRANSLATIONS,
+} from '../../lib/i18n.ts';
 import {
   ActiveConversationDTO,
   DocumentFormat,
@@ -752,10 +760,17 @@ export const BoardMemberChat: React.FC<BoardMemberChatProps> = ({
   const primaryRoleLabel = user.assignments[0]
     ? ROLE_LABELS[user.assignments[0].roleCode][language]
     : '';
-  const scopeLabel = user.assignments
-    .map((a) => a.geographicUnitNameEn)
-    .filter(Boolean)
-    .join(', ') || 'Sri Lanka (System Admin)';
+  const scopeLabel =
+    user.assignments
+      .map((a) =>
+        language === 'ta'
+          ? a.geographicUnitNameTa || a.geographicUnitNameEn
+          : language === 'si'
+          ? a.geographicUnitNameSi || a.geographicUnitNameEn
+          : a.geographicUnitNameEn
+      )
+      .filter(Boolean)
+      .join(', ') || t.profile.systemWideAdminOnly;
 
   const draft = active?.conversation.draftPayload ?? {};
   const draftEntries = Object.entries(draft).filter(
@@ -881,11 +896,19 @@ export const BoardMemberChat: React.FC<BoardMemberChatProps> = ({
                     className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900"
                   >
                     <option value="">{t.chat.allScopedProjects} ({projects.length})</option>
-                    {projects.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.title} — {p.vaddaraNameEn} ({p.status})
-                      </option>
-                    ))}
+                    {projects.map((p) => {
+                      const vName =
+                        language === 'ta'
+                          ? p.vaddaraNameTa || p.vaddaraNameEn
+                          : language === 'si'
+                          ? p.vaddaraNameSi || p.vaddaraNameEn
+                          : p.vaddaraNameEn;
+                      return (
+                        <option key={p.id} value={p.id}>
+                          {p.title} — {vName} ({labelOf(STATUS_LABELS, p.status, language)})
+                        </option>
+                      );
+                    })}
                   </select>
                 </div>
 
@@ -1313,20 +1336,37 @@ export const BoardMemberChat: React.FC<BoardMemberChatProps> = ({
               <div className="space-y-2">
                 {projects.length === 0 ? (
                   <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50 p-4 text-xs text-slate-600">
-                    No projects currently recorded in your authorized geographic scope.
+                    {t.dashboard.noProposals}
                   </div>
                 ) : (
                   <div className="divide-y divide-slate-100">
                     {projects.map((p) => {
-                      const addrSummary = [
+                      const pickGeoName = (
+                        en: string | null | undefined,
+                        ta: string | null | undefined,
+                        si: string | null | undefined
+                      ) => (language === 'ta' ? ta || en : language === 'si' ? si || en : en);
+                      const vaddaraDisplay = pickGeoName(
                         p.vaddaraNameEn,
-                        p.gsDivision ? `GS: ${p.gsDivision}` : null,
-                        p.dsDivisionNameEn,
-                        p.districtNameEn,
-                        p.provinceNameEn,
+                        p.vaddaraNameTa,
+                        p.vaddaraNameSi
+                      );
+                      const addrSummary = [
+                        vaddaraDisplay,
+                        p.gsDivision ? `${t.address.gsDivision}: ${p.gsDivision}` : null,
+                        pickGeoName(p.dsDivisionNameEn, p.dsDivisionNameTa, p.dsDivisionNameSi),
+                        pickGeoName(p.districtNameEn, p.districtNameTa, p.districtNameSi),
+                        pickGeoName(p.provinceNameEn, p.provinceNameTa, p.provinceNameSi),
                       ]
                         .filter(Boolean)
                         .join(' · ');
+
+                      const askPrompt =
+                        language === 'ta'
+                          ? `"${p.title}" (${vaddaraDisplay}) திட்டத்தின் தற்போதைய நிலை, முகவரி விவரங்கள், சமூக முன்னுரிமை, தயார்நிலை மற்றும் அனுமான செலவு விவரங்களை விளக்கவும்.`
+                          : language === 'si'
+                          ? `"${p.title}" (${vaddaraDisplay}) ව්‍යාපෘතියේ වත්මන් තත්ත්වය, ලිපින විස්තර, ප්‍රමුඛතාවය, සූදානම සහ ඇස්තමේන්තු විස්තර පැහැදිලි කරන්න.`
+                          : `Explain the current status, address details, community priority, proposal readiness, and indicative cost details for "${p.title}" in ${vaddaraDisplay}.`;
 
                       return (
                         <div key={p.id} className="py-3 first:pt-0">
@@ -1334,9 +1374,13 @@ export const BoardMemberChat: React.FC<BoardMemberChatProps> = ({
                             <div className="min-w-0">
                               <div className="text-sm font-medium text-slate-900">{p.title}</div>
                               <div className="mt-0.5 text-xs text-slate-500">
-                                {p.status}
+                                {labelOf(STATUS_LABELS, p.status, language)}
                                 {p.latestPriority
-                                  ? ` · ${p.latestPriority.communityPriority}`
+                                  ? ` · ${labelOf(
+                                      PRIORITY_LABELS,
+                                      p.latestPriority.communityPriority,
+                                      language
+                                    )}`
                                   : ''}
                               </div>
                               <div className="mt-0.5 text-[11px] text-slate-500">{addrSummary}</div>
@@ -1346,11 +1390,7 @@ export const BoardMemberChat: React.FC<BoardMemberChatProps> = ({
                             <button
                               type="button"
                               disabled={sending}
-                              onClick={() =>
-                                handleSend(
-                                  `Explain the current status, address details, community priority, proposal readiness, and indicative cost details for "${p.title}" in ${p.vaddaraNameEn}.`
-                                )
-                              }
+                              onClick={() => handleSend(askPrompt)}
                               className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-800 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-900"
                             >
                               <MessageSquare className="h-3.5 w-3.5" />
@@ -1366,7 +1406,7 @@ export const BoardMemberChat: React.FC<BoardMemberChatProps> = ({
                               className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
                             >
                               <FolderKanban className="h-3.5 w-3.5" />
-                              Document
+                              {t.chat.tabDocuments}
                             </button>
                           </div>
                         </div>
@@ -1381,9 +1421,7 @@ export const BoardMemberChat: React.FC<BoardMemberChatProps> = ({
             {sideTab === 'draft' && canSubmitNewProposal && (
               <div>
                 <h2 className="text-sm font-semibold text-slate-900">{t.chat.draftTitle}</h2>
-                <p className="mt-1 text-xs text-slate-500">
-                  Extracted only from facts you state. Empty fields remain blank until confirmed.
-                </p>
+                <p className="mt-1 text-xs text-slate-500">{t.chat.draftEmpty}</p>
 
                 {/* Auto-linked Administrative Address Hierarchy */}
                 {active?.scopeHierarchy && (
@@ -1395,7 +1433,11 @@ export const BoardMemberChat: React.FC<BoardMemberChatProps> = ({
                       <div>
                         <dt className="text-[11px] text-slate-500">{t.address.vaddaram}</dt>
                         <dd className="font-medium text-slate-900">
-                          {active.scopeHierarchy.vaddaraNameEn || t.address.notSpecified}
+                          {(language === 'ta'
+                            ? active.scopeHierarchy.vaddaraNameTa || active.scopeHierarchy.vaddaraNameEn
+                            : language === 'si'
+                            ? active.scopeHierarchy.vaddaraNameSi || active.scopeHierarchy.vaddaraNameEn
+                            : active.scopeHierarchy.vaddaraNameEn) || t.address.notSpecified}
                         </dd>
                       </div>
                       <div>
@@ -1409,19 +1451,31 @@ export const BoardMemberChat: React.FC<BoardMemberChatProps> = ({
                       <div>
                         <dt className="text-[11px] text-slate-500">{t.address.dsDivision}</dt>
                         <dd className="font-medium text-slate-900">
-                          {active.scopeHierarchy.dsDivisionNameEn || t.address.notSpecified}
+                          {(language === 'ta'
+                            ? active.scopeHierarchy.dsDivisionNameTa || active.scopeHierarchy.dsDivisionNameEn
+                            : language === 'si'
+                            ? active.scopeHierarchy.dsDivisionNameSi || active.scopeHierarchy.dsDivisionNameEn
+                            : active.scopeHierarchy.dsDivisionNameEn) || t.address.notSpecified}
                         </dd>
                       </div>
                       <div>
                         <dt className="text-[11px] text-slate-500">{t.address.district}</dt>
                         <dd className="font-medium text-slate-900">
-                          {active.scopeHierarchy.districtNameEn || t.address.notSpecified}
+                          {(language === 'ta'
+                            ? active.scopeHierarchy.districtNameTa || active.scopeHierarchy.districtNameEn
+                            : language === 'si'
+                            ? active.scopeHierarchy.districtNameSi || active.scopeHierarchy.districtNameEn
+                            : active.scopeHierarchy.districtNameEn) || t.address.notSpecified}
                         </dd>
                       </div>
                       <div className="col-span-2">
                         <dt className="text-[11px] text-slate-500">{t.address.province}</dt>
                         <dd className="font-medium text-slate-900">
-                          {active.scopeHierarchy.provinceNameEn || t.address.notSpecified}
+                          {(language === 'ta'
+                            ? active.scopeHierarchy.provinceNameTa || active.scopeHierarchy.provinceNameEn
+                            : language === 'si'
+                            ? active.scopeHierarchy.provinceNameSi || active.scopeHierarchy.provinceNameEn
+                            : active.scopeHierarchy.provinceNameEn) || t.address.notSpecified}
                         </dd>
                       </div>
                     </dl>
@@ -1436,9 +1490,9 @@ export const BoardMemberChat: React.FC<BoardMemberChatProps> = ({
                   <dl className="mt-4 divide-y divide-slate-100 text-sm">
                     {draftEntries.map(([key, value]) => {
                       const labelMap: Record<string, string> = {
-                        title: 'Title',
-                        category: 'Category',
-                        projectType: 'Project Type',
+                        title: t.projects.projectTitleLabel,
+                        category: t.projects.categoryLabel,
+                        projectType: t.projects.projectTypeLabel,
                         vaddaram: t.address.vaddaram,
                         gsDivision: t.address.gsDivision,
                         dsDivision: t.address.dsDivision,
@@ -1446,18 +1500,24 @@ export const BoardMemberChat: React.FC<BoardMemberChatProps> = ({
                         province: t.address.province,
                         locationDescription: t.address.streetLocation,
                         landmark: t.address.landmark,
-                        existingProblem: 'Existing Problem',
-                        proposedSolution: 'Proposed Solution',
-                        beneficiaries: 'Beneficiaries',
-                        affectedHouseholds: 'Affected Households',
-                        communityPriority: 'Community Priority',
+                        existingProblem: t.projects.existingProblem,
+                        proposedSolution: t.projects.proposedSolution,
+                        beneficiaries: t.projects.beneficiaries,
+                        affectedHouseholds: t.projects.householdsLabel,
+                        communityPriority: t.projects.priorityLabel,
                       };
+                      const displayVal =
+                        key === 'category'
+                          ? labelOf(CATEGORY_LABELS, String(value), language)
+                          : key === 'communityPriority'
+                          ? labelOf(PRIORITY_LABELS, String(value), language)
+                          : String(value);
                       return (
                         <div key={key} className="py-2">
                           <dt className="text-xs font-medium text-slate-500">
                             {labelMap[key] || key}
                           </dt>
-                          <dd className="mt-0.5 text-slate-900">{String(value)}</dd>
+                          <dd className="mt-0.5 text-slate-900">{displayVal}</dd>
                         </div>
                       );
                     })}
@@ -1471,7 +1531,7 @@ export const BoardMemberChat: React.FC<BoardMemberChatProps> = ({
                     onClick={handleConfirmSubmission}
                     className="min-h-[46px] w-full rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500"
                   >
-                    {confirming ? 'Submitting...' : t.chat.confirmSubmit}
+                    {confirming ? t.projects.submittingChange : t.chat.confirmSubmit}
                   </button>
                   <p className="mt-2 text-xs text-slate-500">
                     Requires title, location, existing problem, and proposed solution before submission.

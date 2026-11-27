@@ -23,7 +23,7 @@ import { ProjectsView } from './components/projects/ProjectsView.tsx';
 import { AccountAdministrationView } from './components/users/AccountAdministrationView.tsx';
 import { useOnlineStatus } from './hooks/usePWAInstall.ts';
 import { apiFetch, setInMemoryToken } from './lib/api-client.ts';
-import { ROLE_LABELS, TRANSLATIONS } from './lib/i18n.ts';
+import { GEO_LEVEL_LABELS, ROLE_LABELS, TRANSLATIONS } from './lib/i18n.ts';
 import {
   AuditLogDTO,
   GeographicUnitDTO,
@@ -50,6 +50,7 @@ export default function App() {
   const [units, setUnits] = useState<GeographicUnitDTO[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogDTO[]>([]);
   const [loadingData, setLoadingData] = useState(false);
+  const [translatingProjects, setTranslatingProjects] = useState(false);
   const [dataError, setDataError] = useState<string | null>(null);
 
   const t = TRANSLATIONS[language];
@@ -114,89 +115,107 @@ export default function App() {
     return items;
   }, [user, t, isBoardMemberPrimary, isPresidentPrimary]);
 
-  const refreshWorkspaceData = useCallback(async (currentUser: UserProfileDTO) => {
-    setLoadingData(true);
-    setDataError(null);
-    try {
-      const canAudit = currentUser.assignments.some((a) =>
-        [
-          'SUPER_ADMIN',
-          'COUNTRY_COORDINATOR',
-          'PROVINCIAL_COORDINATOR',
-          'DISTRICT_COORDINATOR',
-          'DIVISIONAL_COORDINATOR',
-          'VADDARA_PRESIDENT',
-        ].includes(a.roleCode)
-      );
+  const refreshWorkspaceData = useCallback(
+    async (currentUser: UserProfileDTO, langOverride?: LanguageCode) => {
+      const effectiveLang = langOverride ?? currentUser.preferredLanguage ?? 'en';
+      setLoadingData(true);
+      setDataError(null);
+      try {
+        const canAudit = currentUser.assignments.some((a) =>
+          [
+            'SUPER_ADMIN',
+            'COUNTRY_COORDINATOR',
+            'PROVINCIAL_COORDINATOR',
+            'DISTRICT_COORDINATOR',
+            'DIVISIONAL_COORDINATOR',
+            'VADDARA_PRESIDENT',
+          ].includes(a.roleCode)
+        );
 
-      const [projResult, usersResult, hierResult, auditResult] = await Promise.allSettled([
-        apiFetch<{ projects: ProjectDTO[] }>('/api/projects'),
-        apiFetch<{ users: ScopedUserDTO[] }>('/api/users'),
-        apiFetch<{ units: GeographicUnitDTO[] }>('/api/hierarchy/units'),
-        canAudit
-          ? apiFetch<{ logs: AuditLogDTO[] }>('/api/audit-logs')
-          : Promise.resolve({ logs: [] as AuditLogDTO[] }),
-      ]);
+        const [projResult, usersResult, hierResult, auditResult] = await Promise.allSettled([
+          apiFetch<{ projects: ProjectDTO[] }>(`/api/projects?lang=${encodeURIComponent(effectiveLang)}`),
+          apiFetch<{ users: ScopedUserDTO[] }>('/api/users'),
+          apiFetch<{ units: GeographicUnitDTO[] }>('/api/hierarchy/units'),
+          canAudit
+            ? apiFetch<{ logs: AuditLogDTO[] }>('/api/audit-logs')
+            : Promise.resolve({ logs: [] as AuditLogDTO[] }),
+        ]);
 
-      const errors: string[] = [];
+        const errors: string[] = [];
 
-      if (projResult.status === 'fulfilled') {
-        setProjects(projResult.value.projects || []);
-      } else {
-        errors.push(projResult.reason instanceof Error ? projResult.reason.message : 'Projects failed to load.');
+        if (projResult.status === 'fulfilled') {
+          setProjects(projResult.value.projects || []);
+        } else {
+          errors.push(projResult.reason instanceof Error ? projResult.reason.message : 'Projects failed to load.');
+        }
+
+        if (usersResult.status === 'fulfilled') {
+          setScopedUsers(usersResult.value.users || []);
+        } else {
+          errors.push(usersResult.reason instanceof Error ? usersResult.reason.message : 'Users failed to load.');
+        }
+
+        if (hierResult.status === 'fulfilled') {
+          setUnits(hierResult.value.units || []);
+        } else {
+          errors.push(hierResult.reason instanceof Error ? hierResult.reason.message : 'Hierarchy failed to load.');
+        }
+
+        if (auditResult.status === 'fulfilled') {
+          setAuditLogs(auditResult.value.logs || []);
+        } else if (canAudit) {
+          errors.push(auditResult.reason instanceof Error ? auditResult.reason.message : 'Audit logs failed to load.');
+        }
+
+        if (errors.length > 0) {
+          setDataError(errors[0]);
+        }
+      } catch (err) {
+        setDataError(err instanceof Error ? err.message : 'Failed to load workspace data.');
+      } finally {
+        setLoadingData(false);
       }
-
-      if (usersResult.status === 'fulfilled') {
-        setScopedUsers(usersResult.value.users || []);
-      } else {
-        errors.push(usersResult.reason instanceof Error ? usersResult.reason.message : 'Users failed to load.');
-      }
-
-      if (hierResult.status === 'fulfilled') {
-        setUnits(hierResult.value.units || []);
-      } else {
-        errors.push(hierResult.reason instanceof Error ? hierResult.reason.message : 'Hierarchy failed to load.');
-      }
-
-      if (auditResult.status === 'fulfilled') {
-        setAuditLogs(auditResult.value.logs || []);
-      } else if (canAudit) {
-        errors.push(auditResult.reason instanceof Error ? auditResult.reason.message : 'Audit logs failed to load.');
-      }
-
-      if (errors.length > 0) {
-        setDataError(errors[0]);
-      }
-    } catch (err) {
-      setDataError(err instanceof Error ? err.message : 'Failed to load workspace data.');
-    } finally {
-      setLoadingData(false);
-    }
-  }, []);
+    },
+    []
+  );
 
   const handleAuthenticated = (profile: UserProfileDTO) => {
     if (!profile) {
       return;
     }
+    const nextLang = profile.preferredLanguage || 'en';
     setUser(profile);
-    setLanguage(profile.preferredLanguage || 'en');
+    setLanguage(nextLang);
     const nav = Array.isArray(profile.authorizedNavigation) ? profile.authorizedNavigation : [];
     const defaultTab = nav.includes('chat') ? 'chat' : nav[0] || 'profile';
     setActiveTab(defaultTab);
-    refreshWorkspaceData(profile);
+    refreshWorkspaceData(profile, nextLang);
   };
 
   const handleLanguageChange = async (nextLang: LanguageCode) => {
     setLanguage(nextLang);
     if (user) {
+      setTranslatingProjects(true);
       try {
-        const res = await apiFetch<{ user: UserProfileDTO }>('/api/auth/language', {
-          method: 'PATCH',
-          body: { preferredLanguage: nextLang },
-        });
-        setUser(res.user);
+        const [langRes, projRes] = await Promise.allSettled([
+          apiFetch<{ user: UserProfileDTO }>('/api/auth/language', {
+            method: 'PATCH',
+            body: { preferredLanguage: nextLang },
+          }),
+          apiFetch<{ projects: ProjectDTO[] }>(
+            `/api/projects?lang=${encodeURIComponent(nextLang)}`
+          ),
+        ]);
+        if (langRes.status === 'fulfilled' && langRes.value?.user) {
+          setUser(langRes.value.user);
+        }
+        if (projRes.status === 'fulfilled' && Array.isArray(projRes.value?.projects)) {
+          setProjects(projRes.value.projects);
+        }
       } catch {
         // Keep UI switched even if network hiccups
+      } finally {
+        setTranslatingProjects(false);
       }
     }
   };
@@ -323,12 +342,18 @@ export default function App() {
         </header>
 
         <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 pb-24 sm:px-6 lg:pb-8">
+          {translatingProjects && (
+            <div className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-900">
+              {t.projects.translatingBanner}
+            </div>
+          )}
+
           {dataError && (
             <div className="mb-5 flex items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
               <span>{dataError}</span>
               <button
                 type="button"
-                onClick={() => refreshWorkspaceData(user)}
+                onClick={() => refreshWorkspaceData(user, language)}
                 className="font-semibold underline"
               >
                 {t.common.retry}
@@ -342,7 +367,7 @@ export default function App() {
               language={language}
               projects={projects}
               onNavigate={setActiveTab}
-              onProposalSubmitted={() => refreshWorkspaceData(user)}
+              onProposalSubmitted={() => refreshWorkspaceData(user, language)}
             />
           )}
 
@@ -355,7 +380,7 @@ export default function App() {
               units={units}
               auditLogs={auditLogs}
               loading={loadingData}
-              onRefresh={() => refreshWorkspaceData(user)}
+              onRefresh={() => refreshWorkspaceData(user, language)}
               onNavigate={setActiveTab}
             />
           )}
@@ -368,12 +393,10 @@ export default function App() {
                 <div className="rounded-xl border border-slate-200 bg-white p-5">
                   <h1 className="text-base font-semibold text-slate-900">
                     {activeTab === 'plans'
-                      ? 'Scoped Development Plans'
-                      : 'Multi-Tier Plan Consolidation Queue'}
+                      ? t.plansBanner.plansTitle
+                      : t.plansBanner.consolidationTitle}
                   </h1>
-                  <p className="mt-1 text-xs text-slate-600">
-                    Displaying all proposals strictly within your authorized geographic subtree. Original submissions and President verification records remain preserved and immutable.
-                  </p>
+                  <p className="mt-1 text-xs text-slate-600">{t.plansBanner.description}</p>
                 </div>
               )}
               <ProjectsView
@@ -381,7 +404,7 @@ export default function App() {
                 language={language}
                 projects={projects}
                 loading={loadingData}
-                onRefresh={() => refreshWorkspaceData(user)}
+                onRefresh={() => refreshWorkspaceData(user, language)}
               />
             </div>
           )}
@@ -391,7 +414,7 @@ export default function App() {
               user={user}
               language={language}
               projects={projects}
-              onRefresh={() => refreshWorkspaceData(user)}
+              onRefresh={() => refreshWorkspaceData(user, language)}
             />
           )}
 
@@ -401,7 +424,7 @@ export default function App() {
               language={language}
               scopedUsers={scopedUsers}
               units={units}
-              onRefresh={() => refreshWorkspaceData(user)}
+              onRefresh={() => refreshWorkspaceData(user, language)}
             />
           )}
 
@@ -502,7 +525,7 @@ const ProfileSettingsPanel: React.FC<{
       if (newPassword.trim()) body.newPassword = newPassword.trim();
 
       if (Object.keys(body).length === 0) {
-        setMessage({ type: 'success', text: 'No changes to save.' });
+        setMessage({ type: 'success', text: t.profile.noChanges });
         setSaving(false);
         return;
       }
@@ -513,7 +536,7 @@ const ProfileSettingsPanel: React.FC<{
       });
       onUpdated(res.user);
       setNewPassword('');
-      setMessage({ type: 'success', text: 'Profile and login credentials updated.' });
+      setMessage({ type: 'success', text: t.profile.updatedToast });
     } catch (err) {
       setMessage({
         type: 'error',
@@ -536,22 +559,33 @@ const ProfileSettingsPanel: React.FC<{
 
         <div className="mt-6 border-t border-slate-100 pt-5">
           <h2 className="text-xs font-semibold text-slate-500">
-            Active Role &amp; Geographic Assignments
+            {t.profile.activeAssignments}
           </h2>
           <div className="mt-3 divide-y divide-slate-100">
-            {user.assignments.map((a) => (
-              <div key={a.assignmentId} className="py-2.5 text-sm">
-                <div className="font-medium text-slate-900">
-                  {ROLE_LABELS[a.roleCode][language]}
-                  {a.isAlternateAppointment ? ' (Alternate Appointment)' : ''}
+            {user.assignments.map((a) => {
+              const unitName =
+                language === 'ta'
+                  ? a.geographicUnitNameTa || a.geographicUnitNameEn
+                  : language === 'si'
+                  ? a.geographicUnitNameSi || a.geographicUnitNameEn
+                  : a.geographicUnitNameEn;
+              const levelLabel = a.geographicUnitLevel
+                ? GEO_LEVEL_LABELS[a.geographicUnitLevel][language]
+                : null;
+              return (
+                <div key={a.assignmentId} className="py-2.5 text-sm">
+                  <div className="font-medium text-slate-900">
+                    {ROLE_LABELS[a.roleCode][language]}
+                    {a.isAlternateAppointment ? ` ${t.profile.alternateAppointment}` : ''}
+                  </div>
+                  <div className="text-xs text-slate-500">
+                    {unitName
+                      ? `${unitName}${levelLabel ? ` (${levelLabel})` : ''}`
+                      : t.profile.systemWideAdminOnly}
+                  </div>
                 </div>
-                <div className="text-xs text-slate-500">
-                  {a.geographicUnitNameEn
-                    ? `${a.geographicUnitNameEn} (${a.geographicUnitLevel})`
-                    : 'System-Wide Technical Administration Only'}
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
 
@@ -569,10 +603,8 @@ const ProfileSettingsPanel: React.FC<{
       </section>
 
       <section className="rounded-xl border border-slate-200 bg-white p-6">
-        <h2 className="text-base font-semibold text-slate-900">Account Credentials</h2>
-        <p className="mt-1 text-xs text-slate-600">
-          Update your display name, Sri Lankan mobile phone number, or set a password to enable Phone + Password sign-in alongside Google Sign-In.
-        </p>
+        <h2 className="text-base font-semibold text-slate-900">{t.profile.credentialsHeading}</h2>
+        <p className="mt-1 text-xs text-slate-600">{t.profile.credentialsHint}</p>
 
         {message && (
           <div
@@ -588,7 +620,9 @@ const ProfileSettingsPanel: React.FC<{
 
         <form onSubmit={handleSave} className="mt-4 space-y-4">
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700">Full Name</label>
+            <label className="mb-1 block text-xs font-medium text-slate-700">
+              {t.profile.fullName}
+            </label>
             <input
               type="text"
               value={fullName}
@@ -598,7 +632,7 @@ const ProfileSettingsPanel: React.FC<{
           </div>
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-700">
-              Sri Lankan Mobile Number
+              {t.profile.mobileLabel}
             </label>
             <input
               type="tel"
@@ -610,14 +644,14 @@ const ProfileSettingsPanel: React.FC<{
           </div>
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-700">
-              New Password (Optional, min 8 characters)
+              {t.profile.newPasswordLabel}
             </label>
             <input
               type="password"
               minLength={8}
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
-              placeholder="Leave blank to keep unchanged"
+              placeholder={t.profile.newPasswordPlaceholder}
               className="min-h-[44px] w-full rounded-lg border border-slate-300 px-3 text-sm"
             />
           </div>
@@ -626,7 +660,7 @@ const ProfileSettingsPanel: React.FC<{
             disabled={saving}
             className="min-h-[44px] rounded-lg bg-rose-800 px-5 text-sm font-semibold text-white hover:bg-rose-900 disabled:opacity-50"
           >
-            {saving ? 'Saving...' : t.common.save}
+            {saving ? t.profile.saving : t.common.save}
           </button>
         </form>
       </section>
