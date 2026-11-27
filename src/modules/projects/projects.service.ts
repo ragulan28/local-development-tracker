@@ -17,6 +17,11 @@ import {
   verificationDecisions,
 } from '../../db/schema.ts';
 import {
+  detectSemanticDuplicateProjects,
+  type DuplicateCandidateRecord,
+  type SemanticDuplicateMatch,
+} from '../../lib/ai/gemini-provider.ts';
+import {
   mergeLanguageTranslations,
   type MultilingualTranslations,
   pickLocalizedText,
@@ -689,6 +694,296 @@ export function applyProjectFilters<T extends FilterableProject>(
  * Direct multilingual project creation (accepts Tamil, Sinhala, or English)
  * and automatically translates all fields into all 3 languages (en, ta, si).
  */
+export interface PotentialDuplicateDTO {
+  id: string;
+  title: string;
+  status: string;
+  category: string;
+  locationDescription: string;
+  gsDivision: string | null;
+  landmark: string | null;
+  vaddaraName: string;
+  similarityScore: number;
+  matchType: 'NAME_AND_ADDRESS' | 'SIMILAR_ADDRESS' | 'SIMILAR_NAME' | 'SAME_ISSUE_LOCATION';
+  reason: string;
+  createdAt: string;
+}
+
+function normalizeForFuzzy(text: string | null | undefined): string {
+  if (!text) return '';
+  return text
+    .normalize('NFC')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s/]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function normalizeGsCode(gs: string | null | undefined): string {
+  if (!gs) return '';
+  const m = gs.match(/([A-Za-z]{1,2})\s*[-/]?\s*(\d{1,3}[A-Za-z]?)/);
+  if (m) return `${m[1].toUpperCase()}/${m[2].toUpperCase()}`;
+  return normalizeForFuzzy(gs);
+}
+
+function diceBigramSimilarity(a: string, b: string): number {
+  const s1 = a.replace(/\s+/g, '');
+  const s2 = b.replace(/\s+/g, '');
+  if (!s1 || !s2) return 0;
+  if (s1 === s2) return 1;
+  if (s1.length < 2 || s2.length < 2) return 0;
+  const map = new Map<string, number>();
+  for (let i = 0; i < s1.length - 1; i++) {
+    const bg = s1.slice(i, i + 2);
+    map.set(bg, (map.get(bg) ?? 0) + 1);
+  }
+  let matches = 0;
+  for (let i = 0; i < s2.length - 1; i++) {
+    const bg = s2.slice(i, i + 2);
+    const count = map.get(bg) ?? 0;
+    if (count > 0) {
+      map.set(bg, count - 1);
+      matches++;
+    }
+  }
+  return (2 * matches) / (s1.length - 1 + (s2.length - 1));
+}
+
+function tokenOverlapSimilarity(a: string, b: string): number {
+  const stopWords = new Set([
+    'the', 'of', 'in', 'at', 'on', 'for', 'and', 'to', 'road', 'rd', 'lane', 'ln', 'street', 'st',
+    'project', 'work', 'demo', 'வீதி', 'தெரு', 'ஒழுங்கை', 'திட்டம்', 'மாதிரி', 'පාර', 'මාර්ගය', 'ව්‍යාපෘතිය',
+  ]);
+  const toSet = (s: string) =>
+    new Set(s.split(' ').filter((w) => w.length >= 2 && !stopWords.has(w)));
+  const setA = toSet(a);
+  const setB = toSet(b);
+  if (setA.size === 0 || setB.size === 0) return 0;
+  let inter = 0;
+  for (const t of setA) {
+    if (setB.has(t)) inter++;
+  }
+  return inter / Math.min(setA.size, setB.size);
+}
+
+function maxStringSimilarity(candidate: string, variants: string[]): number {
+  const normCand = normalizeForFuzzy(candidate);
+  if (!normCand) return 0;
+  let best = 0;
+  for (const v of variants) {
+    const normV = normalizeForFuzzy(v);
+    if (!normV) continue;
+    if (normCand === normV) return 1;
+    if (normCand.length >= 5 && normV.length >= 5 && (normCand.includes(normV) || normV.includes(normCand))) {
+      best = Math.max(best, 0.88);
+    }
+    const dice = diceBigramSimilarity(normCand, normV);
+    const tok = tokenOverlapSimilarity(normCand, normV);
+    best = Math.max(best, dice * 0.65 + tok * 0.35, tok * 0.9);
+  }
+  return best;
+}
+
+function localizedFuzzyReason(
+  matchType: PotentialDuplicateDTO['matchType'],
+  lang: LanguageCode
+): string {
+  const map: Record<PotentialDuplicateDTO['matchType'], Record<LanguageCode, string>> = {
+    NAME_AND_ADDRESS: {
+      en: 'Very similar project name and location already exist in your scope.',
+      ta: 'இதே போன்ற திட்டப் பெயரும் இடமும் ஏற்கனவே உங்கள் பிரிவில் பதிவு செய்யப்பட்டுள்ளன.',
+      si: 'මෙයට බෙහෙවින් සමාන ව්‍යාපෘති නමක් සහ ලිපිනයක් දැනටමත් ඔබේ ප්‍රදේශයේ ලියාපදිංචි වී ඇත.',
+    },
+    SIMILAR_ADDRESS: {
+      en: 'An existing project is already recorded at a very similar street/address or GS division.',
+      ta: 'இதே போன்ற வீதி/முகவரி அல்லது கிராம அலுவலர் பிரிவில் ஏற்கனவே ஒரு திட்டம் பதிவு செய்யப்பட்டுள்ளது.',
+      si: 'මෙයට සමාන මාර්ගයක/ලිපිනයක හෝ ග්‍රාම නිලධාරී වසමක දැනටමත් ව්‍යාපෘතියක් සටහන් වී ඇත.',
+    },
+    SIMILAR_NAME: {
+      en: 'An existing project has a very similar title in this area.',
+      ta: 'இப்பகுதியில் இதே போன்ற தலைப்புடன் ஏற்கனவே ஒரு திட்டம் உள்ளது.',
+      si: 'මෙම ප්‍රදේශයේ මෙයට බෙහෙවින් සමාන නමක් ඇති ව්‍යාපෘතියක් දැනටමත් පවතී.',
+    },
+    SAME_ISSUE_LOCATION: {
+      en: 'Same category and administrative division/address overlap with an existing project.',
+      ta: 'இதே வகை மற்றும் முகவரி/பிரிவில் ஏற்கனவே ஒரு திட்டம் உள்ளதால் நகலாக இருக்கலாம்.',
+      si: 'එම කාණ්ඩය සහ ලිපිනය/වසම යටතේ දැනටමත් සමාන ව්‍යාපෘතියක් පවතී.',
+    },
+  };
+  return map[matchType][lang];
+}
+
+/**
+ * Checks whether a candidate new project has a similar name, street/address, landmark,
+ * or GS division to any existing project in the actor's authorized scope — combining
+ * deterministic multilingual fuzzy matching with Gemini cross-language semantic matching.
+ */
+export async function findPotentialDuplicateProjects(params: {
+  actorAssignments: ActiveRoleAssignment[];
+  language: LanguageCode;
+  vaddaraId?: string | null;
+  title: string;
+  category: string;
+  locationDescription: string;
+  gsDivision?: string | null;
+  landmark?: string | null;
+  existingProblem?: string | null;
+}): Promise<PotentialDuplicateDTO[]> {
+  const [projectRows, unitRows] = await Promise.all([
+    db.select().from(projects).orderBy(desc(projects.createdAt)),
+    db.select().from(geographicUnits),
+  ]);
+
+  const unitById = new Map(unitRows.map((u) => [u.id, u]));
+  const scopedRows = projectRows.filter((p) => {
+    const unit = unitById.get(p.vaddaraId);
+    if (!unit) return false;
+    return canViewProjectInScope(params.actorAssignments, unit.lineagePath);
+  });
+
+  if (scopedRows.length === 0) return [];
+
+  const collectFieldVariants = (
+    raw: string | null | undefined,
+    translations: MultilingualTranslations | null | undefined,
+    key: string
+  ): string[] => {
+    const set = new Set<string>();
+    if (raw && raw.trim()) set.add(raw.trim());
+    for (const l of ['en', 'ta', 'si'] as const) {
+      const val = translations?.[l]?.[key];
+      if (typeof val === 'string' && val.trim()) set.add(val.trim());
+    }
+    return Array.from(set);
+  };
+
+  const candGs = normalizeGsCode(params.gsDivision);
+  const candidateRecords: DuplicateCandidateRecord[] = [];
+  const fuzzyById = new Map<string, SemanticDuplicateMatch>();
+  const rowById = new Map(scopedRows.map((r) => [r.id, r]));
+
+  for (const row of scopedRows) {
+    const trans = (row.translations as MultilingualTranslations | null) ?? null;
+    const unit = unitById.get(row.vaddaraId);
+    const titles = collectFieldVariants(row.title, trans, 'title');
+    const locations = collectFieldVariants(row.locationDescription, trans, 'locationDescription');
+    const landmarks = collectFieldVariants(row.landmark, trans, 'landmark');
+
+    candidateRecords.push({
+      id: row.id,
+      category: row.category,
+      status: row.status,
+      gsDivision: row.gsDivision ?? null,
+      vaddaram: unit?.nameEn ?? null,
+      titles,
+      locations,
+      landmarks,
+    });
+
+    const titleSim = maxStringSimilarity(params.title, titles);
+    const locSim = maxStringSimilarity(params.locationDescription, locations);
+    const landmarkSim = params.landmark ? maxStringSimilarity(params.landmark, [...landmarks, ...locations]) : 0;
+    const rowGs = normalizeGsCode(row.gsDivision);
+    const sameGs = Boolean(candGs && rowGs && candGs === rowGs);
+    const sameCategory = row.category === params.category;
+    const sameVaddara = Boolean(params.vaddaraId && row.vaddaraId === params.vaddaraId);
+
+    const addressSim = Math.max(locSim, landmarkSim * 0.9);
+    let score = 0;
+    let matchType: PotentialDuplicateDTO['matchType'] | null = null;
+
+    if (titleSim >= 0.55 && (addressSim >= 0.5 || sameGs)) {
+      score = Math.round(Math.min(99, (titleSim * 0.55 + Math.max(addressSim, sameGs ? 0.75 : 0) * 0.45) * 100));
+      matchType = 'NAME_AND_ADDRESS';
+    } else if (addressSim >= 0.62) {
+      score = Math.round(Math.min(95, (addressSim * 0.8 + (sameCategory ? 0.15 : 0) + (sameGs ? 0.08 : 0)) * 100));
+      matchType = 'SIMILAR_ADDRESS';
+    } else if (titleSim >= 0.65) {
+      score = Math.round(Math.min(94, (titleSim * 0.85 + (sameCategory ? 0.1 : 0) + (sameVaddara ? 0.05 : 0)) * 100));
+      matchType = 'SIMILAR_NAME';
+    } else if (sameGs && sameCategory && (titleSim >= 0.35 || addressSim >= 0.35)) {
+      score = Math.round(Math.min(85, 58 + (titleSim + addressSim) * 35));
+      matchType = 'SAME_ISSUE_LOCATION';
+    }
+
+    if (matchType && score >= 55) {
+      fuzzyById.set(row.id, {
+        projectId: row.id,
+        similarityScore: score,
+        matchType,
+        reason: localizedFuzzyReason(matchType, params.language),
+      });
+    }
+  }
+
+  // Run cross-language & semantic Gemini check against existing projects in scope
+  const targetUnit = params.vaddaraId ? unitById.get(params.vaddaraId) : null;
+  const semanticMatches = await detectSemanticDuplicateProjects({
+    candidate: {
+      title: params.title,
+      category: params.category,
+      locationDescription: params.locationDescription,
+      gsDivision: params.gsDivision ?? null,
+      landmark: params.landmark ?? null,
+      existingProblem: params.existingProblem ?? null,
+      vaddaram: targetUnit?.nameEn ?? null,
+    },
+    existingProjects: candidateRecords,
+    language: params.language,
+  });
+
+  // Merge deterministic fuzzy + semantic Gemini matches (prefer Gemini's richer reason when both fire)
+  const merged = new Map<string, SemanticDuplicateMatch>(fuzzyById);
+  for (const sm of semanticMatches) {
+    const existing = merged.get(sm.projectId);
+    if (!existing || sm.similarityScore >= existing.similarityScore - 10) {
+      merged.set(sm.projectId, {
+        projectId: sm.projectId,
+        similarityScore: Math.max(sm.similarityScore, existing?.similarityScore ?? 0),
+        matchType: sm.matchType,
+        reason: sm.reason,
+      });
+    }
+  }
+
+  const pickUnitName = (unit: (typeof unitRows)[number] | undefined): string => {
+    if (!unit) return '';
+    if (params.language === 'ta') return unit.nameTa || unit.nameEn;
+    if (params.language === 'si') return unit.nameSi || unit.nameEn;
+    return unit.nameEn;
+  };
+
+  return Array.from(merged.values())
+    .sort((a, b) => b.similarityScore - a.similarityScore)
+    .slice(0, 5)
+    .map((m) => {
+      const row = rowById.get(m.projectId)!;
+      const trans = (row.translations as MultilingualTranslations | null) ?? null;
+      const unit = unitById.get(row.vaddaraId);
+      return {
+        id: row.id,
+        title: pickLocalizedText(row.title, trans, 'title', params.language) || row.title,
+        status: row.status,
+        category: row.category,
+        locationDescription:
+          pickLocalizedText(row.locationDescription, trans, 'locationDescription', params.language) ||
+          row.locationDescription,
+        gsDivision: pickLocalizedText(row.gsDivision, trans, 'gsDivision', params.language) ?? row.gsDivision ?? null,
+        landmark: pickLocalizedText(row.landmark, trans, 'landmark', params.language) ?? row.landmark ?? null,
+        vaddaraName: pickUnitName(unit),
+        similarityScore: m.similarityScore,
+        matchType: m.matchType,
+        reason: m.reason,
+        createdAt: row.createdAt.toISOString(),
+      };
+    });
+}
+
+/**
+ * Direct multilingual project submission from the Projects UI (available to Board Members / Vaddara Presidents).
+ * Supports creation in Tamil, Sinhala, or English, checks for potential duplicates (requiring explicit confirmation),
+ * and automatically proofreads & translates all fields into all 3 languages (en, ta, si).
+ */
 export async function createDirectProject(params: {
   actorUserId: string;
   actorAssignments: ActiveRoleAssignment[];
@@ -705,6 +1000,7 @@ export async function createDirectProject(params: {
   beneficiaries?: string | null;
   affectedHouseholds?: number | null;
   communityPriority?: 'URGENT' | 'HIGH' | 'MEDIUM' | 'LOW';
+  confirmNotDuplicate?: boolean;
   ipAddress: string | null;
 }) {
   if (!canSubmitProposal(params.actorAssignments)) {
@@ -734,7 +1030,32 @@ export async function createDirectProject(params: {
     });
   }
 
-  const { sourceLanguage, translations } = await translateFieldsToAllLanguages(
+  if (!params.confirmNotDuplicate) {
+    const potentialDuplicates = await findPotentialDuplicateProjects({
+      actorAssignments: params.actorAssignments,
+      language: params.preferredLanguage,
+      vaddaraId: eligibleAssignment.geographicUnitId,
+      title: params.title,
+      category: params.category,
+      locationDescription: params.locationDescription,
+      gsDivision: params.gsDivision ?? null,
+      landmark: params.landmark ?? null,
+      existingProblem: params.existingProblem,
+    });
+
+    if (potentialDuplicates.length > 0) {
+      throw Object.assign(
+        new Error('Similar project(s) already exist in the database. Please confirm whether this is a duplicate.'),
+        {
+          statusCode: 409,
+          code: 'DUPLICATE_CONFIRMATION_REQUIRED',
+          duplicates: potentialDuplicates,
+        }
+      );
+    }
+  }
+
+  const { sourceLanguage, normalizedFields, translations } = await translateFieldsToAllLanguages(
     {
       title: params.title,
       projectType: params.projectType ?? null,
@@ -745,23 +1066,24 @@ export async function createDirectProject(params: {
       proposedSolution: params.proposedSolution,
       beneficiaries: params.beneficiaries ?? null,
     },
-    params.preferredLanguage
+    params.preferredLanguage,
+    eligibleAssignment.geographicUnitNameEn
   );
 
   return await db.transaction(async (tx) => {
     const [createdProject] = await tx
       .insert(projects)
       .values({
-        title: params.title.trim(),
+        title: normalizedFields.title || params.title.trim(),
         category: params.category,
-        projectType: params.projectType?.trim() || null,
+        projectType: normalizedFields.projectType || params.projectType?.trim() || null,
         vaddaraId: eligibleAssignment.geographicUnitId!,
-        gsDivision: params.gsDivision?.trim() || null,
-        locationDescription: params.locationDescription.trim(),
-        landmark: params.landmark?.trim() || null,
-        existingProblem: params.existingProblem.trim(),
-        proposedSolution: params.proposedSolution.trim(),
-        beneficiaries: params.beneficiaries?.trim() || null,
+        gsDivision: normalizedFields.gsDivision || params.gsDivision?.trim() || null,
+        locationDescription: normalizedFields.locationDescription || params.locationDescription.trim(),
+        landmark: normalizedFields.landmark || params.landmark?.trim() || null,
+        existingProblem: normalizedFields.existingProblem || params.existingProblem.trim(),
+        proposedSolution: normalizedFields.proposedSolution || params.proposedSolution.trim(),
+        beneficiaries: normalizedFields.beneficiaries || params.beneficiaries?.trim() || null,
         affectedHouseholds: params.affectedHouseholds ?? null,
         technicalAttributes: {},
         status: 'SUBMITTED',
@@ -1345,9 +1667,7 @@ export async function askProjectDoubt(params: {
     });
   }
 
-  const questionTrans = (
-    await translateFieldsToAllLanguages({ question: params.question.trim() })
-  ).translations;
+  const questionResult = await translateFieldsToAllLanguages({ question: params.question.trim() });
 
   return await db.transaction(async (tx) => {
     const [doubt] = await tx
@@ -1355,8 +1675,8 @@ export async function askProjectDoubt(params: {
       .values({
         projectId: project.id,
         askedByUserId: params.actorUserId,
-        question: params.question.trim(),
-        translations: questionTrans,
+        question: questionResult.normalizedFields.question || params.question.trim(),
+        translations: questionResult.translations,
         status: 'OPEN',
       })
       .returning();
@@ -1402,9 +1722,8 @@ export async function answerProjectDoubt(params: {
     throw Object.assign(new Error('Doubt record not found.'), { statusCode: 404 });
   }
 
-  const answerTrans = (
-    await translateFieldsToAllLanguages({ answer: params.answer.trim() })
-  ).translations;
+  const answerResult = await translateFieldsToAllLanguages({ answer: params.answer.trim() });
+  const answerTrans = answerResult.translations;
   const existingDoubtTrans = (existing.translations as MultilingualTranslations) ?? {};
   const mergedDoubtTrans: MultilingualTranslations = {
     en: { ...(existingDoubtTrans.en ?? {}), ...(answerTrans.en ?? {}) },
@@ -1416,7 +1735,7 @@ export async function answerProjectDoubt(params: {
     const [updated] = await tx
       .update(projectDoubts)
       .set({
-        answer: params.answer.trim(),
+        answer: answerResult.normalizedFields.answer || params.answer.trim(),
         answeredByUserId: params.actorUserId,
         status: 'ANSWERED',
         translations: mergedDoubtTrans,
@@ -1474,13 +1793,11 @@ export async function createProjectFieldEvent(params: {
 
   const defaultStatus = params.eventType === 'FIELD_VISIT' ? 'RECORDED' : 'OPEN';
 
-  const eventTrans = (
-    await translateFieldsToAllLanguages({
-      title: params.title.trim(),
-      notes: params.notes.trim(),
-      locationNote: params.locationNote?.trim() || null,
-    })
-  ).translations;
+  const eventResult = await translateFieldsToAllLanguages({
+    title: params.title.trim(),
+    notes: params.notes.trim(),
+    locationNote: params.locationNote?.trim() || null,
+  });
 
   const eventRow = await db.transaction(async (tx) => {
     const [created] = await tx
@@ -1488,13 +1805,13 @@ export async function createProjectFieldEvent(params: {
       .values({
         projectId: project.id,
         eventType: params.eventType,
-        title: params.title.trim(),
-        notes: params.notes.trim(),
+        title: eventResult.normalizedFields.title || params.title.trim(),
+        notes: eventResult.normalizedFields.notes || params.notes.trim(),
         severity: params.severity ?? (params.eventType === 'DAMAGE_REPORT' ? 'MEDIUM' : null),
         status: defaultStatus,
         eventDate: safeDate,
-        locationNote: params.locationNote?.trim() || null,
-        translations: eventTrans,
+        locationNote: eventResult.normalizedFields.locationNote || params.locationNote?.trim() || null,
+        translations: eventResult.translations,
         recordedByUserId: params.actorUserId,
       })
       .returning();

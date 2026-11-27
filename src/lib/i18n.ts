@@ -420,6 +420,20 @@ export const TRANSLATIONS = {
       landmarkPlaceholder: 'e.g. Near Primary School Gate',
       notSpecified: 'Not specified',
     },
+    duplicateCheck: {
+      heading: 'Possible Duplicate Project Found',
+      subtitle:
+        'A similar project name or address already exists in the database. Please review the match(es) below and confirm whether this is a duplicate or a separate new project.',
+      similaritySuffix: '% match',
+      viewExisting: 'View Existing Project',
+      viewInProjects: 'Open Projects',
+      confirmSeparate: 'Not a Duplicate — Submit Anyway',
+      submitting: 'Submitting...',
+      matchNameAndAddress: 'Similar Name & Address',
+      matchAddress: 'Similar Address',
+      matchName: 'Similar Name',
+      matchIssueLocation: 'Same Area & Category',
+    },
   },
   ta: {
     appName: 'GramaVoice',
@@ -745,6 +759,20 @@ export const TRANSLATIONS = {
       landmarkPlaceholder: 'உ-ம்: ஆரம்ப பாடசாலை அருகில்',
       notSpecified: 'குறிப்பிடப்படவில்லை',
     },
+    duplicateCheck: {
+      heading: 'ஒத்த திட்டம் ஏற்கனவே இருக்கலாம் (நகல் எச்சரிக்கை)',
+      subtitle:
+        'இதே போன்ற திட்டப் பெயர் அல்லது முகவரி ஏற்கனவே தரவுத்தளத்தில் உள்ளது. கீழே உள்ள பதிவுகளைப் பார்வையிட்டு, இது நகலா அல்லது வேறொரு புதிய திட்டமா என்பதை உறுதிப்படுத்தவும்.',
+      similaritySuffix: '% பொருத்தம்',
+      viewExisting: 'ஏற்கனவே உள்ள திட்டத்தைப் பார்',
+      viewInProjects: 'திட்டங்கள் பக்கத்தைத் திற',
+      confirmSeparate: 'நகல் அல்ல — புதிய திட்டமாகச் சமர்ப்பி',
+      submitting: 'சமர்ப்பிக்கிறது...',
+      matchNameAndAddress: 'ஒத்த பெயர் மற்றும் முகவரி',
+      matchAddress: 'ஒத்த முகவரி',
+      matchName: 'ஒத்த பெயர்',
+      matchIssueLocation: 'ஒரே பகுதி மற்றும் வகை',
+    },
   },
   si: {
     appName: 'GramaVoice',
@@ -1069,6 +1097,20 @@ export const TRANSLATIONS = {
       gsPlaceholder: 'උදා: 472C මාලබේ නැගෙනහිර',
       landmarkPlaceholder: 'උදා: ප්‍රාථමික පාසල අසල',
       notSpecified: 'සඳහන් කර නැත',
+    },
+    duplicateCheck: {
+      heading: 'සමාන ව්‍යාපෘතියක් දැනටමත් තිබිය හැකිය (අනුපිටපත් අනතුරු ඇඟවීම)',
+      subtitle:
+        'මෙයට සමාන ව්‍යාපෘති නමක් හෝ ලිපිනයක් දැනටමත් දත්ත ගබඩාවේ පවතී. පහත වාර්තා පරීක්ෂා කර මෙය අනුපිටපතක්ද නැතහොත් වෙනම නව ව්‍යාපෘතියක්ද යන්න තහවුරු කරන්න.',
+      similaritySuffix: '% ගැලපීම',
+      viewExisting: 'පවතින ව්‍යාපෘතිය බලන්න',
+      viewInProjects: 'ව්‍යාපෘති පිටුව විවෘත කරන්න',
+      confirmSeparate: 'අනුපිටපතක් නොවේ — කෙසේ හෝ ඉදිරිපත් කරන්න',
+      submitting: 'ඉදිරිපත් කරමින්...',
+      matchNameAndAddress: 'සමාන නම සහ ලිපිනය',
+      matchAddress: 'සමාන ලිපිනය',
+      matchName: 'සමාන නම',
+      matchIssueLocation: 'එකම ප්‍රදේශය සහ කාණ්ඩය',
     },
   },
 } as const;

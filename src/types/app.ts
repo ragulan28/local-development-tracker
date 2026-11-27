@@ -145,6 +145,21 @@ export interface ProjectDTO {
   attachments: ProjectAttachmentDTO[];
 }
 
+export interface PotentialDuplicateDTO {
+  id: string;
+  title: string;
+  status: string;
+  category: string;
+  locationDescription: string;
+  gsDivision: string | null;
+  landmark: string | null;
+  vaddaraName: string;
+  similarityScore: number;
+  matchType: 'NAME_AND_ADDRESS' | 'SIMILAR_ADDRESS' | 'SIMILAR_NAME' | 'SAME_ISSUE_LOCATION';
+  reason: string;
+  createdAt: string;
+}
+
 export interface ProjectAttachmentDTO {
   id: string;
   projectId: string | null;

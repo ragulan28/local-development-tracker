@@ -22,6 +22,7 @@ import type { LanguageCode } from '../../lib/validation/schemas.ts';
 import { recordAuditLog } from '../audit/audit.service.ts';
 import { generateStructuredDocument } from '../documents/documents.service.ts';
 import {
+  findPotentialDuplicateProjects,
   listScopedProjects,
   type ResolvedHierarchyAddress,
   resolveHierarchyFromLineage,
@@ -231,17 +232,45 @@ export async function sendConversationMessage(params: {
     photosCount: p.attachments.length,
   }));
 
+  const pickGeo = (en: string | null, ta: string | null, si: string | null) =>
+    params.preferredLanguage === 'ta'
+      ? ta || en
+      : params.preferredLanguage === 'si'
+      ? si || en
+      : en;
+
+  const localizedVaddaram = pickGeo(
+    scopeUnit.hierarchy.vaddaraNameEn,
+    scopeUnit.hierarchy.vaddaraNameTa,
+    scopeUnit.hierarchy.vaddaraNameSi
+  );
+  const localizedDsDivision = pickGeo(
+    scopeUnit.hierarchy.dsDivisionNameEn,
+    scopeUnit.hierarchy.dsDivisionNameTa,
+    scopeUnit.hierarchy.dsDivisionNameSi
+  );
+  const localizedDistrict = pickGeo(
+    scopeUnit.hierarchy.districtNameEn,
+    scopeUnit.hierarchy.districtNameTa,
+    scopeUnit.hierarchy.districtNameSi
+  );
+  const localizedProvince = pickGeo(
+    scopeUnit.hierarchy.provinceNameEn,
+    scopeUnit.hierarchy.provinceNameTa,
+    scopeUnit.hierarchy.provinceNameSi
+  );
+
   const aiResult = await processUniversalAssistantTurn({
     userMessage: params.content,
     preferredLanguage: params.preferredLanguage,
     userRoles: params.assignments.map((a) => a.roleCode),
     canSubmitNewProposal: canPropose,
-    scopeLabel: scopeUnit.label,
+    scopeLabel: localizedVaddaram || localizedDsDivision || localizedDistrict || scopeUnit.label,
     scopeHierarchy: {
-      vaddaram: scopeUnit.hierarchy.vaddaraNameEn,
-      dsDivision: scopeUnit.hierarchy.dsDivisionNameEn,
-      district: scopeUnit.hierarchy.districtNameEn,
-      province: scopeUnit.hierarchy.provinceNameEn,
+      vaddaram: localizedVaddaram,
+      dsDivision: localizedDsDivision,
+      district: localizedDistrict,
+      province: localizedProvince,
     },
     compactSummary: summaryRows[0]?.summaryText ?? '',
     currentDraft: conv.draftPayload ?? {},
@@ -366,8 +395,10 @@ export async function sendConversationMessage(params: {
 export async function confirmDraftAsProject(params: {
   userId: string;
   assignments: ActiveRoleAssignment[];
+  preferredLanguage?: LanguageCode;
   conversationId: string;
   overridePayload?: Record<string, unknown>;
+  confirmNotDuplicate?: boolean;
   ipAddress: string | null;
 }) {
   if (!canSubmitProposal(params.assignments)) {
@@ -403,7 +434,32 @@ export async function confirmDraftAsProject(params: {
     );
   }
 
-  const { sourceLanguage, translations } = await translateFieldsToAllLanguages(
+  if (!params.confirmNotDuplicate) {
+    const potentialDuplicates = await findPotentialDuplicateProjects({
+      actorAssignments: params.assignments,
+      language: params.preferredLanguage || (conv.detectedLanguage as LanguageCode) || 'en',
+      vaddaraId: conv.vaddaraId,
+      title,
+      category,
+      locationDescription,
+      gsDivision: payload.gsDivision ? String(payload.gsDivision).trim() : null,
+      landmark: payload.landmark ? String(payload.landmark).trim() : null,
+      existingProblem,
+    });
+
+    if (potentialDuplicates.length > 0) {
+      throw Object.assign(
+        new Error('Similar project(s) already exist in the database. Please confirm whether this is a duplicate.'),
+        {
+          statusCode: 409,
+          code: 'DUPLICATE_CONFIRMATION_REQUIRED',
+          duplicates: potentialDuplicates,
+        }
+      );
+    }
+  }
+
+  const { sourceLanguage, normalizedFields, translations } = await translateFieldsToAllLanguages(
     {
       title,
       projectType: payload.projectType ? String(payload.projectType) : null,
@@ -421,16 +477,21 @@ export async function confirmDraftAsProject(params: {
     const [createdProject] = await tx
       .insert(projects)
       .values({
-        title,
+        title: normalizedFields.title || title,
         category,
-        projectType: payload.projectType ? String(payload.projectType) : null,
+        projectType:
+          normalizedFields.projectType || (payload.projectType ? String(payload.projectType) : null),
         vaddaraId: conv.vaddaraId,
-        gsDivision: payload.gsDivision ? String(payload.gsDivision).trim() : null,
-        locationDescription,
-        landmark: payload.landmark ? String(payload.landmark) : null,
-        existingProblem,
-        proposedSolution,
-        beneficiaries: payload.beneficiaries ? String(payload.beneficiaries) : null,
+        gsDivision:
+          normalizedFields.gsDivision ||
+          (payload.gsDivision ? String(payload.gsDivision).trim() : null),
+        locationDescription: normalizedFields.locationDescription || locationDescription,
+        landmark: normalizedFields.landmark || (payload.landmark ? String(payload.landmark) : null),
+        existingProblem: normalizedFields.existingProblem || existingProblem,
+        proposedSolution: normalizedFields.proposedSolution || proposedSolution,
+        beneficiaries:
+          normalizedFields.beneficiaries ||
+          (payload.beneficiaries ? String(payload.beneficiaries) : null),
         affectedHouseholds:
           typeof payload.affectedHouseholds === 'number' ? payload.affectedHouseholds : null,
         sourceLanguage,

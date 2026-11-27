@@ -9,6 +9,20 @@ export function getInMemoryToken(): string | null {
   return sessionToken;
 }
 
+export class ApiError extends Error {
+  status: number;
+  code?: string;
+  data?: Record<string, unknown> | null;
+
+  constructor(message: string, status: number, data?: Record<string, unknown> | null) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = typeof data?.code === 'string' ? data.code : undefined;
+    this.data = data ?? null;
+  }
+}
+
 export async function apiFetch<T>(
   path: string,
   options: {
@@ -38,14 +52,19 @@ export async function apiFetch<T>(
   const data = isJson ? await res.json().catch(() => null) : null;
 
   if (!res.ok) {
-    throw new Error(
+    throw new ApiError(
       typeof data?.error === 'string'
         ? data.error
-        : `Request failed (${res.status}). Please try again.`
+        : `Request failed (${res.status}). Please try again.`,
+      res.status,
+      data && typeof data === 'object' ? (data as Record<string, unknown>) : null
     );
   }
   if (data === null) {
-    throw new Error('Server returned an unexpected response while starting up. Please try again in a moment.');
+    throw new ApiError(
+      'Server returned an unexpected response while starting up. Please try again in a moment.',
+      res.status
+    );
   }
   return data as T;
 }

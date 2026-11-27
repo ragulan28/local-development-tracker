@@ -55,11 +55,29 @@ export function detectFieldsLanguage(
   return detectTextLanguage(combined, fallback);
 }
 
+const UNSUPPORTED_SCRIPT_REGEX =
+  /[\u0900-\u097F\u0980-\u0AFF\u0C00-\u0D7F\u0E00-\u0EFF\u0600-\u06FF\u0400-\u04FF\u3040-\u9FFF\uAC00-\uD7AF]/;
+
+function normalizeStructuralText(text: string): string {
+  const out = text.normalize('NFC').trim();
+  if (!out) return out;
+  return out.replace(
+    /\b(GS\s*[:\-]?\s*)([A-Za-z]{1,2})\s*[-/]?\s*(\d{1,3}[A-Za-z]?)\b/g,
+    (_m, prefix, letters, num) => `${prefix}${String(letters).toUpperCase()}/${num}`
+  );
+}
+
+function stripUnsupportedScripts(text: string): string {
+  return normalizeStructuralText(
+    text.replace(new RegExp(UNSUPPORTED_SCRIPT_REGEX.source, 'g'), '').replace(/\s{2,}/g, ' ')
+  );
+}
+
 function cleanNonEmptyFields(fields: Record<string, string | null | undefined>): Record<string, string> {
   const cleaned: Record<string, string> = {};
   for (const [key, val] of Object.entries(fields)) {
     if (typeof val === 'string' && val.trim().length > 0) {
-      cleaned[key] = val.trim();
+      cleaned[key] = normalizeStructuralText(val);
     }
   }
   return cleaned;
@@ -126,63 +144,88 @@ async function generateJsonWithFailover(
 }
 
 /**
- * Translates a dictionary of fields from any language (Tamil, Sinhala, or English)
- * into all three supported languages ('en', 'ta', 'si') in a single batched Gemini call.
- * Always preserves the exact original values under the detected sourceLanguage.
+ * Proofreads (generic spelling, grammar, and Sri Lankan place/road name normalization)
+ * in the detected source language AND translates into all three supported languages
+ * ('en', 'ta', 'si') in a single batched Gemini call.
  */
 export async function translateFieldsToAllLanguages(
   fields: Record<string, string | null | undefined>,
-  explicitSourceLanguage?: LanguageCode
-): Promise<{ sourceLanguage: LanguageCode; translations: MultilingualTranslations }> {
+  explicitSourceLanguage?: LanguageCode,
+  geographicContext?: string | null
+): Promise<{
+  sourceLanguage: LanguageCode;
+  normalizedFields: Record<string, string>;
+  translations: MultilingualTranslations;
+}> {
   const cleaned = cleanNonEmptyFields(fields);
   const sourceLanguage = detectFieldsLanguage(cleaned, explicitSourceLanguage ?? 'en');
+  const normalizedFields: Record<string, string> = { ...cleaned };
   const translations: MultilingualTranslations = {
     [sourceLanguage]: { ...cleaned },
   };
 
   const keys = Object.keys(cleaned);
   if (keys.length === 0) {
-    return { sourceLanguage, translations };
+    return { sourceLanguage, normalizedFields, translations };
   }
 
-  const targetLangs = (['en', 'ta', 'si'] as LanguageCode[]).filter((l) => l !== sourceLanguage);
+  const allLangs: LanguageCode[] = ['en', 'ta', 'si'];
   const systemInstruction = [
-    'You are an official Sri Lankan public-administration translator fluent in English (en), Tamil (ta), and Sinhala (si).',
-    'Translate every key-value pair in the input JSON accurately and naturally into each requested target language.',
-    'Rules:',
-    '1. Return ONLY a valid JSON object whose top-level keys are the target language codes (e.g. "en", "ta", "si"), each mapping to an object with the EXACT same field keys as the input.',
-    '2. Preserve administrative codes (e.g., "J/109", "472C"), numbers, LKR amounts, dates, and measurements accurately while translating descriptive place/division names naturally into the target script.',
-    '3. Keep translations concise, formal, and faithful to the original meaning without adding or omitting facts.',
+    'You are an official Sri Lankan public-administration editor and translator fluent ONLY in English (en), Sri Lankan Tamil (ta), and Sinhala (si).',
+    'Process every key-value pair in the input JSON in ONE pass for ALL THREE languages ("en", "ta", "si"):',
+    '1. STRICT 3-LANGUAGE ONLY POLICY: Output ONLY English (en), Sri Lankan Tamil (ta), and Sinhala (si). NEVER output Hindi, Devanagari, Malayalam, Telugu, Kannada, or any other language or script.',
+    '2. GENERIC SPELLING, GRAMMAR & PLACE-NAME NORMALIZATION: For the source language, proofread and normalize every value — fixing spelling errors, phonetic speech-to-text typos, broken or overly colloquial grammar, and Sri Lankan road/street/village/division names (using geographicContext when provided) into clean, natural, formal Sri Lankan administrative language without inventing or dropping any facts.',
+    '3. TRANSLATION: Translate those proofread, grammatically accurate values faithfully into the other two languages ("en", "ta", "si").',
+    '4. Return ONLY a valid JSON object whose top-level keys are "en", "ta", and "si", each mapping to an object with the EXACT same field keys as the input.',
+    '5. Preserve alphanumeric administrative codes (e.g. GS division codes), numbers, LKR amounts, dates, and measurements accurately.',
   ].join('\n');
 
   const parsed = await generateJsonWithFailover(
     systemInstruction,
     JSON.stringify({
       sourceLanguage,
-      targetLanguages: targetLangs,
+      targetLanguages: allLangs,
+      geographicContext: geographicContext || undefined,
       fields: cleaned,
     })
   );
 
   if (parsed) {
-    for (const lang of targetLangs) {
+    for (const lang of allLangs) {
       const langObj = parsed[lang];
       if (langObj && typeof langObj === 'object') {
         const mapped: Record<string, string> = {};
         for (const k of keys) {
           const val = (langObj as Record<string, unknown>)[k];
           if (typeof val === 'string' && val.trim().length > 0) {
-            mapped[k] = val.trim();
+            const safeVal = stripUnsupportedScripts(val);
+            if (safeVal) {
+              mapped[k] = safeVal;
+            }
           }
         }
         if (Object.keys(mapped).length > 0) {
-          translations[lang] = mapped;
+          translations[lang] = {
+            ...(translations[lang] ?? {}),
+            ...mapped,
+          };
+          if (lang === sourceLanguage) {
+            for (const [k, v] of Object.entries(mapped)) {
+              normalizedFields[k] = v;
+            }
+          }
         }
       }
     }
+  } else {
+    // Hard fallback if Gemini is unavailable: ensure zero unsupported-script characters remain
+    for (const k of keys) {
+      normalizedFields[k] = stripUnsupportedScripts(cleaned[k]);
+    }
+    translations[sourceLanguage] = { ...normalizedFields };
   }
 
-  return { sourceLanguage, translations };
+  return { sourceLanguage, normalizedFields, translations };
 }
 
 /**
@@ -223,10 +266,12 @@ export async function translateFlatMapToLanguage(
       }
 
       const systemInstruction = [
-        `Translate every string value in the JSON object into natural, formal Sri Lankan administrative ${targetName}.`,
+        `Translate every string value in the JSON object into natural, grammatically accurate, formal Sri Lankan administrative ${targetName}.`,
+        'STRICT 3-LANGUAGE ONLY POLICY: Output ONLY English, Tamil, or Sinhala (matching the requested target language). NEVER output Hindi, Devanagari, or any other language/script.',
+        'Clean up any voice-to-text typos or broken colloquial phrasing into proper formal grammar while preserving exact facts.',
         'Return ONLY a JSON object with the EXACT same keys and translated string values.',
-        'Preserve alphanumeric administrative codes (such as J/109, 472C), numbers, and LKR amounts accurately.',
-        'If a value is already clearly in the target language, return it cleanly in that language.',
+        'Preserve alphanumeric administrative codes, numbers, and LKR amounts accurately.',
+        'If a value is already clearly in the target language, return it cleanly with proper grammar and spelling.',
       ].join('\n');
 
       const parsed = await generateJsonWithFailover(systemInstruction, JSON.stringify(chunkPayload));
@@ -234,7 +279,10 @@ export async function translateFlatMapToLanguage(
         for (const k of chunkKeys) {
           const v = parsed[k];
           if (typeof v === 'string' && v.trim().length > 0) {
-            result[k] = v.trim();
+            const safeVal = stripUnsupportedScripts(v);
+            if (safeVal) {
+              result[k] = safeVal;
+            }
           }
         }
       }

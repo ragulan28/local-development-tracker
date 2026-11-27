@@ -402,6 +402,119 @@ function runGroundedAssistantFallback(
   };
 }
 
+const UNSUPPORTED_SCRIPT_REGEX =
+  /[\u0900-\u097F\u0980-\u0AFF\u0C00-\u0D7F\u0E00-\u0EFF\u0600-\u06FF\u0400-\u04FF\u3040-\u9FFF\uAC00-\uD7AF]/;
+
+function containsUnsupportedScript(text: string | null | undefined): boolean {
+  if (!text) return false;
+  return UNSUPPORTED_SCRIPT_REGEX.test(text);
+}
+
+/**
+ * Generic structural normalization only (Unicode NFC, whitespace cleanup, and
+ * Sri Lankan alphanumeric GS division code formatting like "GS: j 47" -> "GS: J/47").
+ * All language-specific spelling, grammar, and road/place name correction is handled
+ * generically by Gemini — never via hardcoded word replacements.
+ */
+function normalizeStructuralText(text: string): string {
+  const out = text.normalize('NFC').trim();
+  if (!out) return out;
+
+  return out.replace(
+    /\b(GS\s*[:\-]?\s*)([A-Za-z]{1,2})\s*[-/]?\s*(\d{1,3}[A-Za-z]?)\b/g,
+    (_m, prefix, letters, num) => `${prefix}${String(letters).toUpperCase()}/${num}`
+  );
+}
+
+function stripUnsupportedScripts(text: string): string {
+  return normalizeStructuralText(
+    text.replace(new RegExp(UNSUPPORTED_SCRIPT_REGEX.source, 'g'), '').replace(/\s{2,}/g, ' ')
+  );
+}
+
+/**
+ * Generic Gemini proofreader & script guard for English, Sri Lankan Tamil, and Sinhala.
+ * Corrects phonetic voice-to-text errors, misheard Sri Lankan road/village/town names,
+ * colloquial or broken grammar, and any accidental non-Sri-Lankan script characters
+ * without hardcoded word lists.
+ */
+async function polishSriLankanTextWithGemini(
+  fields: Record<string, string>,
+  targetLanguage: LanguageCode,
+  options?: { preferFastModel?: boolean; scopeContext?: string | null }
+): Promise<Record<string, string>> {
+  const aiClient = getAiClient();
+  const preferFastModel = options?.preferFastModel ?? true;
+  const scopeContext = options?.scopeContext?.trim() || null;
+  const targetLangLabel =
+    targetLanguage === 'ta'
+      ? 'Sri Lankan Tamil (தமிழ்)'
+      : targetLanguage === 'si'
+      ? 'Sinhala (සිංහල)'
+      : 'English';
+
+  const fallbackClean = (obj: Record<string, string>) => {
+    const cleaned: Record<string, string> = {};
+    for (const [k, v] of Object.entries(obj)) {
+      cleaned[k] = stripUnsupportedScripts(v);
+    }
+    return cleaned;
+  };
+
+  if (!aiClient) {
+    return fallbackClean(fields);
+  }
+
+  const editorInstruction = [
+    `You are a native Sri Lankan Tamil, Sinhala, and English language editor for GramaVoice.`,
+    `STRICT 3-LANGUAGE ONLY POLICY: ONLY English, Sri Lankan Tamil (தமிழ்), and Sinhala (සිංහල) are supported. NEVER output Devanagari/Hindi or any other language or script.`,
+    scopeContext
+      ? `USER GEOGRAPHIC CONTEXT (Sri Lanka): ${scopeContext}. Use this regional context when disambiguating local road, street, lane, village, and town names.`
+      : null,
+    `For every string value in the input JSON, produce a clean, natural, grammatically accurate version in its spoken Sri Lankan language (default: ${targetLangLabel}):`,
+    `1. Fix spelling mistakes, phonetic speech-to-text typos, misrecognized syllables, and broken or overly colloquial grammar into clear, standard Sri Lankan usage without inventing new facts.`,
+    `2. Phonetically recover Sri Lankan road, street, lane, village, town, and administrative names accurately in the target script — including if speech-to-text accidentally transcribed a Sri Lankan place name using a non-Sri-Lankan script.`,
+    `3. Preserve numbers, measurements, currency amounts, and administrative division codes accurately.`,
+    `4. Return ONLY a valid JSON object with the exact same keys as the input.`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const runEdit = async (model: string) => {
+    const response = await aiClient.models.generateContent({
+      model,
+      contents: JSON.stringify(fields),
+      config: {
+        systemInstruction: editorInstruction,
+        responseMimeType: 'application/json',
+      },
+    });
+    const parsed = JSON.parse((response.text ?? '{}').trim()) as Record<string, unknown>;
+    const out: Record<string, string> = {};
+    for (const [k, orig] of Object.entries(fields)) {
+      const candidate = typeof parsed[k] === 'string' && parsed[k].trim() ? parsed[k].trim() : orig;
+      out[k] = stripUnsupportedScripts(candidate);
+    }
+    return out;
+  };
+
+  const primaryModel = preferFastModel ? LITE_MODEL : ASSISTANT_MODEL;
+  const secondaryModel = preferFastModel ? ASSISTANT_MODEL : LITE_MODEL;
+
+  try {
+    return await runEdit(primaryModel);
+  } catch (err) {
+    if (isQuotaError(err)) {
+      try {
+        return await runEdit(secondaryModel);
+      } catch {
+        return fallbackClean(fields);
+      }
+    }
+    return fallbackClean(fields);
+  }
+}
+
 export async function processUniversalAssistantTurn(
   input: UniversalAssistantInput
 ): Promise<UniversalAssistantTurnResult> {
@@ -423,13 +536,18 @@ export async function processUniversalAssistantTurn(
   const systemInstruction = [
     'You are the GramaVoice assistant for Sri Lanka grassroots development planning.',
     'Core Rules:',
-    '1. Always reply in the user language (Tamil, Sinhala, or English). Default to preferredLanguage if unclear.',
-    '2. Classify user intent accurately: PROPOSAL_INTAKE, PROJECT_QA, DOCUMENT_REQUEST, or WORKFLOW_GUIDANCE.',
-    '3. PROJECT_QA: Answer strictly using ONLY the projects provided in scopedProjects. Users may ask doubts about a project, filter projects by status/category/priority/address (Vaddaram, GS Division, DS Division, District, Province), or ask about pending change approvals, open doubts, field visits, maintenance, damage reports, or uploaded photos. Cite exact project titles, full addresses, statuses, communityPriority (separate from proposalReadiness), and clearly state that any AI_INDICATIVE cost is an indicative estimate only and NOT an official engineering estimate. If no matching project is in scopedProjects, say so honestly.',
-    '4. DOCUMENT_REQUEST: Whenever the user asks to prepare, filter-and-export, generate, or draft a proposal, funding request, letter to Divisional Secretary, Vaddara summary, divisional/consolidated plan, verified-projects report, or official letter, set intent="DOCUMENT_REQUEST" and populate documentRequest with templateKey, requested format (PDF, DOCX, XLSX, or CSV; default PDF if unstated, CSV when asked for CSV, XLSX for Excel/tables, DOCX for letters/editable proposals), language (en/ta/si), matching targetProjectId if referring to one project, and optional filters (status, category, priority, province, district, dsDivision, gsDivision, vaddaram, hasOpenDamage, hasPendingChange) whenever the user specifies filter conditions.',
-    '5. PROPOSAL_INTAKE: Only collect proposal details if canSubmitNewProposal is true. Ask ONE simple question at a time. Never invent facts. Collect the complete project address including street/location (locationDescription), GS Division (gsDivision — Grama Niladhari / Grama Sevaka division), and confirm Vaddaram, DS Division, District, and Province (using scopeHierarchy defaults when assigned). Set readyForConfirmation=true only when title, locationDescription, gsDivision, existingProblem, and proposedSolution are stated (or if the user explicitly confirms they do not know GS Division yet). If canSubmitNewProposal is false and the user asks to submit a new community proposal, politely explain that only Vaddara Sabai Board Members submit community proposals.',
-    '6. STRICT GOVERNANCE GUARDRAIL: Never verify a project, reject a project, approve a change request, appoint an official, change organizational roles, or submit a proposal without explicit human confirmation. Remind users that updating details on an existing project goes through Change Approval (in Projects / Verification), and completed projects support Field Visits, Maintenance, Damage Reports, Doubts Q&A, and Photo Uploads in the Projects tab.',
-    '7. Keep replyText clear, concise, and accessible. Provide 2-4 short suggestedReplies in the same language. Keep compactSummary under 45 words.',
+    '1. STRICT 3-LANGUAGE ONLY POLICY: GramaVoice supports ONLY English (en), Sri Lankan Tamil (ta), and Sinhala (si). No other language or script is used by any user. NEVER output Devanagari/Hindi or any script outside English, Tamil, and Sinhala in replyText, suggestedReplies, extractedFields, or compactSummary. Always reply in the user language (ta, si, or en), defaulting to preferredLanguage.',
+    '2. SRI LANKAN VOICE ASR, ROAD NAME & GRAMMAR ACCURACY: Users often speak via voice in colloquial Sri Lankan Tamil or Sinhala, which can introduce phonetic ASR typos, misheard road/place names, ungrammatical sentence constructions, or accidental non-Sri-Lankan script characters. ALWAYS:',
+    '   - Automatically correct phonetic typos, spelling errors, and broken or colloquial grammar into clear, polite, grammatically accurate Sri Lankan Tamil, Sinhala, or English in BOTH extractedFields AND replyText without changing factual intent.',
+    '   - Understand and properly spell Sri Lankan road, street, lane, village, town, and administrative division names across all provinces and districts. If a proper noun (such as a road or village name) from voice input is phonetically garbled or ambiguous, politely ask the user to confirm the exact name before setting readyForConfirmation=true.',
+    '   - Normalize Sri Lankan GS Division codes cleanly into standard format (e.g., letter/number format).',
+    '   - When displaying the 5-level address in Tamil or Sinhala, use the localized Vaddaram, DS Division, District, and Province names from scopeHierarchy rather than raw English.',
+    '3. Classify user intent accurately: PROPOSAL_INTAKE, PROJECT_QA, DOCUMENT_REQUEST, or WORKFLOW_GUIDANCE.',
+    '4. PROJECT_QA: Answer strictly using ONLY the projects provided in scopedProjects. Users may ask doubts about a project, filter projects by status/category/priority/address (Vaddaram, GS Division, DS Division, District, Province), or ask about pending change approvals, open doubts, field visits, maintenance, damage reports, or uploaded photos. Cite exact project titles, full addresses, statuses, communityPriority (separate from proposalReadiness), and clearly state that any AI_INDICATIVE cost is an indicative estimate only and NOT an official engineering estimate. If no matching project is in scopedProjects, say so honestly.',
+    '5. DOCUMENT_REQUEST: Whenever the user asks to prepare, filter-and-export, generate, or draft a proposal, funding request, letter to Divisional Secretary, Vaddara summary, divisional/consolidated plan, verified-projects report, or official letter, set intent="DOCUMENT_REQUEST" and populate documentRequest with templateKey, requested format (PDF, DOCX, XLSX, or CSV; default PDF if unstated, CSV when asked for CSV, XLSX for Excel/tables, DOCX for letters/editable proposals), language (en/ta/si), matching targetProjectId if referring to one project, and optional filters (status, category, priority, province, district, dsDivision, gsDivision, vaddaram, hasOpenDamage, hasPendingChange) whenever the user specifies filter conditions.',
+    '6. PROPOSAL_INTAKE: Only collect proposal details if canSubmitNewProposal is true. Ask ONE simple question at a time. Never invent facts. Collect the complete project address including street/location (locationDescription), GS Division (gsDivision — Grama Niladhari / Grama Sevaka division), and confirm Vaddaram, DS Division, District, and Province (using scopeHierarchy defaults when assigned). DUPLICATE CHECK BEFORE CONFIRMATION: Always compare the proposed title, street/road/address, landmark, and GS division against scopedProjects — including paraphrased, abbreviated, or cross-language (Tamil/Sinhala/English) wording. If a similar project name or address already exists in scopedProjects and the user has NOT yet explicitly confirmed it is a separate project, cite the matching existing project (title, address, status), warn that it may be a duplicate, and ask the user whether it is the same project (which can be updated or logged with maintenance/doubts instead) or a distinct new project BEFORE setting readyForConfirmation=true. Set readyForConfirmation=true only when title, locationDescription, gsDivision, existingProblem, and proposedSolution are stated cleanly and clearly (without garbled proper nouns or unsupported scripts) and any potential duplicate has been clarified. If canSubmitNewProposal is false and the user asks to submit a new community proposal, politely explain that only Vaddara Sabai Board Members submit community proposals.',
+    '7. STRICT GOVERNANCE GUARDRAIL: Never verify a project, reject a project, approve a change request, appoint an official, change organizational roles, or submit a proposal without explicit human confirmation. Remind users that updating details on an existing project goes through Change Approval (in Projects / Verification), and completed projects support Field Visits, Maintenance, Damage Reports, Doubts Q&A, and Photo Uploads in the Projects tab.',
+    '8. Keep replyText clear, concise, grammatically polished, and accessible. Provide 2-4 short suggestedReplies in the same language. Keep compactSummary under 45 words.',
   ].join('\n');
 
   const compactContext = JSON.stringify({
@@ -537,12 +655,85 @@ export async function processUniversalAssistantTurn(
     return universalAssistantOutputSchema.parse(parsed);
   };
 
+  const scopeContextStr = [
+    input.scopeHierarchy?.vaddaram,
+    input.scopeHierarchy?.dsDivision,
+    input.scopeHierarchy?.district,
+    input.scopeHierarchy?.province,
+  ]
+    .filter(Boolean)
+    .join(', ') || input.scopeLabel;
+
+  const sanitizeAssistantOutput = async (
+    result: UniversalAssistantTurnResult
+  ): Promise<UniversalAssistantTurnResult> => {
+    const lang = result.detectedLanguage || input.preferredLanguage;
+    result.replyText = normalizeStructuralText(result.replyText);
+    result.suggestedReplies = result.suggestedReplies.map((s) => normalizeStructuralText(s));
+    result.compactSummary = normalizeStructuralText(result.compactSummary);
+
+    const fieldsToPolish: Record<string, string> = {};
+    const hasScriptViolation =
+      containsUnsupportedScript(result.replyText) || containsUnsupportedScript(result.compactSummary);
+
+    if (containsUnsupportedScript(result.replyText)) {
+      fieldsToPolish['__replyText'] = result.replyText;
+    }
+    if (containsUnsupportedScript(result.compactSummary)) {
+      fieldsToPolish['__compactSummary'] = result.compactSummary;
+    }
+
+    const freeTextProposalKeys = new Set([
+      'title',
+      'projectType',
+      'locationDescription',
+      'landmark',
+      'existingProblem',
+      'proposedSolution',
+      'beneficiaries',
+    ]);
+
+    if (result.extractedFields) {
+      for (const [k, v] of Object.entries(result.extractedFields)) {
+        if (typeof v === 'string' && v.trim()) {
+          const normalized = normalizeStructuralText(v);
+          (result.extractedFields as Record<string, unknown>)[k] = normalized;
+          if (
+            containsUnsupportedScript(normalized) ||
+            (result.intent === 'PROPOSAL_INTAKE' && freeTextProposalKeys.has(k))
+          ) {
+            fieldsToPolish[`field:${k}`] = normalized;
+          }
+        }
+      }
+    }
+
+    if (Object.keys(fieldsToPolish).length > 0) {
+      const polished = await polishSriLankanTextWithGemini(fieldsToPolish, lang, {
+        preferFastModel: !hasScriptViolation,
+        scopeContext: scopeContextStr,
+      });
+      if (polished['__replyText']) result.replyText = polished['__replyText'];
+      if (polished['__compactSummary']) result.compactSummary = polished['__compactSummary'];
+      if (result.extractedFields) {
+        for (const [k, v] of Object.entries(polished)) {
+          if (k.startsWith('field:')) {
+            const fieldName = k.slice('field:'.length);
+            (result.extractedFields as Record<string, unknown>)[fieldName] = v;
+          }
+        }
+      }
+    }
+
+    return result;
+  };
+
   try {
-    return await callAssistantModel(ASSISTANT_MODEL);
+    return await sanitizeAssistantOutput(await callAssistantModel(ASSISTANT_MODEL));
   } catch (err) {
     if (isQuotaError(err)) {
       try {
-        return await callAssistantModel(LITE_MODEL);
+        return await sanitizeAssistantOutput(await callAssistantModel(LITE_MODEL));
       } catch (liteErr) {
         if (isQuotaError(liteErr)) {
           throw Object.assign(
@@ -592,10 +783,10 @@ export async function draftDocumentNarrative(params: {
   };
 
   const narrativeInstruction = [
-    'Draft ONLY two concise sections for an official Sri Lankan public development document in the requested language (en, ta, or si):',
-    '1. executiveNarrative (2 short formal paragraphs summarizing ONLY the provided structuredFacts).',
+    'Draft ONLY two concise sections for an official Sri Lankan public development document in the requested language (ONLY en, ta, or si — NEVER Hindi/Devanagari or any other language/script):',
+    '1. executiveNarrative (2 short formal, grammatically accurate paragraphs summarizing ONLY the provided structuredFacts).',
     '2. formalClosing (1 polite official closing sentence).',
-    'STRICT RULES: Never invent missing figures, engineering measurements, or approval statuses. If a cost estimate is AI_INDICATIVE, explicitly describe it as an indicative planning estimate and NOT an official government engineering estimate.',
+    'STRICT RULES: Never invent missing figures, engineering measurements, or approval statuses. Clean up any raw colloquialisms or speech-to-text typos into formal Sri Lankan administrative Tamil, Sinhala, or English while keeping facts intact. If a cost estimate is AI_INDICATIVE, explicitly describe it as an indicative planning estimate and NOT an official government engineering estimate.',
   ].join('\n');
 
   const callNarrativeModel = async (model: string) => {
@@ -649,6 +840,7 @@ export async function transcribeVoiceAudio(params: {
   audioBase64: string;
   mimeType: string;
   language: LanguageCode;
+  scopeContext?: string | null;
 }): Promise<{ transcript: string }> {
   const aiClient = getAiBetaClient();
   if (!aiClient) {
@@ -660,26 +852,70 @@ export async function transcribeVoiceAudio(params: {
   const baseMime = params.mimeType.split(';')[0].trim().toLowerCase();
   const safeMimeType = ALLOWED_AUDIO_MIME_TYPES.has(baseMime) ? baseMime : 'audio/webm';
   const langName =
-    params.language === 'ta' ? 'Tamil' : params.language === 'si' ? 'Sinhala' : 'English';
+    params.language === 'ta'
+      ? 'Sri Lankan Tamil (தமிழ்)'
+      : params.language === 'si'
+      ? 'Sinhala (සිංහල)'
+      : 'English';
+  const scopeHint = params.scopeContext?.trim() || null;
 
-  const response = await aiClient.models.generateContent({
-    model: TRANSCRIBE_MODEL,
-    contents: {
-      parts: [
-        {
-          inlineData: {
-            mimeType: safeMimeType,
-            data: params.audioBase64,
+  const baseTranscribePrompt = [
+    `Transcribe this Sri Lankan community planning voice recording accurately.`,
+    `STRICT LANGUAGE CONSTRAINT: ONLY THREE LANGUAGES ARE ALLOWED — Sri Lankan Tamil (தமிழ்), Sinhala (සිංහල), and English. Expected language: ${langName}.`,
+    `FORBIDDEN LANGUAGES: NEVER transcribe into Hindi, Devanagari, Malayalam, Telugu, Kannada, Bengali, Gujarati, Arabic, or any other language or script. No user speaks any language outside Tamil, Sinhala, and English. If a road or place name sounds unfamiliar, transcribe it phonetically in Sri Lankan Tamil, Sinhala, or English.`,
+    scopeHint
+      ? `SPEAKER REGION (Sri Lanka): ${scopeHint}. Pay special attention to local roads, lanes, villages, and Grama Niladhari (GS) divisions in or around this area.`
+      : `CONTEXT: Speakers describe Sri Lankan roads, streets, lanes, villages, towns, Grama Niladhari (GS) divisions, Vaddarams, water pipelines, drainage, streetlights, schools, and community infrastructure.`,
+    `Write clean, accurate spelling and natural grammar in ${langName} (or whichever of Tamil/Sinhala/English was spoken). Output ONLY the transcribed text with no commentary or quotation marks. If no intelligible speech is present, return an empty string.`,
+  ].join('\n');
+
+  const runTranscribe = async (promptText: string): Promise<string> => {
+    const response = await aiClient.models.generateContent({
+      model: TRANSCRIBE_MODEL,
+      contents: {
+        parts: [
+          {
+            inlineData: {
+              mimeType: safeMimeType,
+              data: params.audioBase64,
+            },
           },
-        },
-        {
-          text: `Transcribe this spoken audio accurately in its original language (expected: ${langName}; may also be Tamil, Sinhala, or English). Output ONLY the spoken words with no extra commentary or quotation marks. If no intelligible speech is present, return an empty string.`,
-        },
-      ],
-    },
-  });
+          { text: promptText },
+        ],
+      },
+    });
+    return (response.text ?? '').trim();
+  };
 
-  const transcript = (response.text ?? '').trim();
+  let transcript = await runTranscribe(baseTranscribePrompt);
+
+  // If the ASR model slipped into an unsupported script, re-listen once with an explicit rejection.
+  if (containsUnsupportedScript(transcript)) {
+    const strictRetryPrompt = [
+      `IMPORTANT CORRECTION: The speaker is a Sri Lankan citizen speaking ONLY ${langName} (Tamil, Sinhala, or English).`,
+      `DO NOT output Devanagari, Hindi, or any script outside Tamil, Sinhala, and English.`,
+      scopeHint ? `Speaker region in Sri Lanka: ${scopeHint}.` : null,
+      `Re-listen carefully and transcribe every word — especially Sri Lankan road names, village/town names, and administrative division codes — STRICTLY in Tamil, Sinhala, or English ONLY. Output ONLY the transcribed words.`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+    const retried = await runTranscribe(strictRetryPrompt);
+    if (retried) {
+      transcript = retried;
+    }
+  }
+
+  // Generic AI proofreader pass for every voice transcript: fixes arbitrary phonetic ASR typos,
+  // Sri Lankan road/place names, broken spoken grammar, and any residual unsupported script.
+  if (transcript) {
+    const polished = await polishSriLankanTextWithGemini({ transcript }, params.language, {
+      preferFastModel: !containsUnsupportedScript(transcript),
+      scopeContext: scopeHint,
+    });
+    transcript = polished.transcript || stripUnsupportedScripts(transcript);
+  }
+
+  transcript = normalizeStructuralText(transcript);
   return { transcript };
 }
 
@@ -742,4 +978,145 @@ export async function synthesizeSpeechAudio(params: {
     audioBase64: base64Audio,
     mimeType: 'audio/wav',
   };
+}
+
+export interface DuplicateCandidateRecord {
+  id: string;
+  category: string;
+  status: string;
+  gsDivision: string | null;
+  vaddaram: string | null;
+  titles: string[];
+  locations: string[];
+  landmarks: string[];
+}
+
+export interface SemanticDuplicateMatch {
+  projectId: string;
+  similarityScore: number;
+  matchType: 'NAME_AND_ADDRESS' | 'SIMILAR_ADDRESS' | 'SIMILAR_NAME' | 'SAME_ISSUE_LOCATION';
+  reason: string;
+}
+
+/**
+ * Semantic cross-language & fuzzy duplicate detector using Gemini.
+ * Detects near-duplicate project proposals even when entered with different words,
+ * abbreviations, spelling variations, or in a different language (Tamil / Sinhala / English).
+ */
+export async function detectSemanticDuplicateProjects(params: {
+  candidate: {
+    title: string;
+    category: string;
+    locationDescription: string;
+    gsDivision?: string | null;
+    landmark?: string | null;
+    existingProblem?: string | null;
+    vaddaram?: string | null;
+  };
+  existingProjects: DuplicateCandidateRecord[];
+  language: LanguageCode;
+}): Promise<SemanticDuplicateMatch[]> {
+  if (params.existingProjects.length === 0) return [];
+  const aiClient = getAiClient();
+  if (!aiClient) return [];
+
+  const langLabel =
+    params.language === 'ta'
+      ? 'Sri Lankan Tamil (தமிழ்)'
+      : params.language === 'si'
+      ? 'Sinhala (සිංහල)'
+      : 'English';
+
+  const systemInstruction = [
+    'You are a duplicate-detection assistant for GramaVoice (Sri Lankan grassroots development project registry).',
+    'Compare the NEW candidate project against the EXISTING projects list.',
+    'Identify any existing project that may be a DUPLICATE or OVERLAPPING proposal for the same or very similar project name, road/street/lane/address, landmark, or GS division — EVEN IF written with different words, abbreviations (e.g., Rd/Road/Lane/Veethi/வீதி/පාර), spelling differences, or across different languages (English, Tamil, Sinhala).',
+    'Rules:',
+    '1. Only flag genuine potential duplicates (similarityScore >= 55 out of 100). Do NOT flag completely unrelated projects in different roads/issues just because they are in the same Vaddaram.',
+    '2. Score 85-100 for near-identical project & address (even across languages); 65-84 for very similar road/address or very similar project name; 55-64 for plausible overlap worth asking the user to confirm.',
+    `3. Write each match "reason" concisely (1 short sentence) strictly in ${langLabel}. NEVER use Hindi/Devanagari or any language other than English, Tamil, and Sinhala.`,
+    '4. Return ONLY valid JSON matching the schema.',
+  ].join('\n');
+
+  const schema = {
+    type: Type.OBJECT,
+    properties: {
+      matches: {
+        type: Type.ARRAY,
+        items: {
+          type: Type.OBJECT,
+          properties: {
+            projectId: { type: Type.STRING },
+            similarityScore: { type: Type.INTEGER },
+            matchType: {
+              type: Type.STRING,
+              enum: ['NAME_AND_ADDRESS', 'SIMILAR_ADDRESS', 'SIMILAR_NAME', 'SAME_ISSUE_LOCATION'],
+            },
+            reason: { type: Type.STRING },
+          },
+          required: ['projectId', 'similarityScore', 'matchType', 'reason'],
+        },
+      },
+    },
+    required: ['matches'],
+  };
+
+  const payload = JSON.stringify({
+    candidate: params.candidate,
+    existingProjects: params.existingProjects.slice(0, 40),
+  });
+
+  const runCheck = async (model: string): Promise<SemanticDuplicateMatch[]> => {
+    const response = await aiClient.models.generateContent({
+      model,
+      contents: payload,
+      config: {
+        systemInstruction,
+        responseMimeType: 'application/json',
+        responseSchema: schema,
+      },
+    });
+    const parsed = JSON.parse((response.text ?? '{}').trim()) as {
+      matches?: Array<{
+        projectId?: string;
+        similarityScore?: number;
+        matchType?: SemanticDuplicateMatch['matchType'];
+        reason?: string;
+      }>;
+    };
+    const validIds = new Set(params.existingProjects.map((p) => p.id));
+    const matches: SemanticDuplicateMatch[] = [];
+    for (const m of parsed.matches ?? []) {
+      if (
+        m.projectId &&
+        validIds.has(m.projectId) &&
+        typeof m.similarityScore === 'number' &&
+        m.similarityScore >= 55 &&
+        m.matchType &&
+        typeof m.reason === 'string' &&
+        m.reason.trim()
+      ) {
+        matches.push({
+          projectId: m.projectId,
+          similarityScore: Math.min(100, Math.max(0, Math.round(m.similarityScore))),
+          matchType: m.matchType,
+          reason: stripUnsupportedScripts(m.reason),
+        });
+      }
+    }
+    return matches;
+  };
+
+  try {
+    return await runCheck(LITE_MODEL);
+  } catch (err) {
+    if (isQuotaError(err)) {
+      try {
+        return await runCheck(ASSISTANT_MODEL);
+      } catch {
+        return [];
+      }
+    }
+    return [];
+  }
 }

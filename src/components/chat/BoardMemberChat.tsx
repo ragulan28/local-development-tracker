@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowUpRight,
   CheckCircle2,
   ChevronDown,
@@ -17,7 +18,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { apiDownloadFile, apiFetch } from '../../lib/api-client.ts';
+import { ApiError, apiDownloadFile, apiFetch } from '../../lib/api-client.ts';
 import {
   CATEGORY_LABELS,
   DOCUMENT_TEMPLATES_UI,
@@ -33,6 +34,7 @@ import {
   DocumentTemplateKey,
   GeneratedDocumentDTO,
   LanguageCode,
+  PotentialDuplicateDTO,
   ProjectDTO,
   UserProfileDTO,
 } from '../../types/app.ts';
@@ -116,6 +118,7 @@ export const BoardMemberChat: React.FC<BoardMemberChatProps> = ({
   const [readyForConfirmation, setReadyForConfirmation] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [confirmSuccess, setConfirmSuccess] = useState<string | null>(null);
+  const [duplicateMatches, setDuplicateMatches] = useState<PotentialDuplicateDTO[]>([]);
   const [listening, setListening] = useState(false);
   const [transcribingVoice, setTranscribingVoice] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
@@ -527,7 +530,7 @@ export const BoardMemberChat: React.FC<BoardMemberChatProps> = ({
     };
 
     speechRecognitionRef.current = recognition;
-    recognition.lang = language === 'ta' ? 'ta-IN' : language === 'si' ? 'si-LK' : 'en-GB';
+    recognition.lang = language === 'ta' ? 'ta-LK' : language === 'si' ? 'si-LK' : 'en-GB';
     recognition.interimResults = true;
     recognition.continuous = false;
 
@@ -737,21 +740,32 @@ export const BoardMemberChat: React.FC<BoardMemberChatProps> = ({
     );
   };
 
-  const handleConfirmSubmission = async () => {
+  const handleConfirmSubmission = async (confirmNotDuplicate = false) => {
     if (!active || confirming) return;
     setConfirming(true);
     setError(null);
     try {
       const res = await apiFetch<{ project: { title: string } }>(
         `/api/conversations/${active.conversation.id}/confirm`,
-        { method: 'POST', body: {} }
+        { method: 'POST', body: { confirmNotDuplicate } }
       );
+      setDuplicateMatches([]);
       setConfirmSuccess(`Proposal "${res.project.title}" has been formally submitted to your Vaddara.`);
       setReadyForConfirmation(false);
       onProposalSubmitted();
       await loadWorkspace();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not confirm submission.');
+      if (
+        err instanceof ApiError &&
+        err.status === 409 &&
+        err.code === 'DUPLICATE_CONFIRMATION_REQUIRED' &&
+        Array.isArray(err.data?.duplicates)
+      ) {
+        setDuplicateMatches(err.data.duplicates as PotentialDuplicateDTO[]);
+        setSideTab('draft');
+      } else {
+        setError(err instanceof Error ? err.message : 'Could not confirm submission.');
+      }
     } finally {
       setConfirming(false);
     }
@@ -1524,11 +1538,68 @@ export const BoardMemberChat: React.FC<BoardMemberChatProps> = ({
                   </dl>
                 )}
 
+                {duplicateMatches.length > 0 && (
+                  <div className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-3.5 space-y-2.5">
+                    <div className="flex items-start gap-2">
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+                      <div>
+                        <h4 className="text-xs font-semibold text-amber-950">
+                          {t.duplicateCheck.heading}
+                        </h4>
+                        <p className="mt-0.5 text-[11px] leading-relaxed text-amber-900">
+                          {t.duplicateCheck.subtitle}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="space-y-2">
+                      {duplicateMatches.map((m) => (
+                        <div
+                          key={m.id}
+                          className="rounded-lg border border-amber-200 bg-white p-2.5 text-xs"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-1.5">
+                            <span className="font-semibold text-slate-900">{m.title}</span>
+                            <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-900">
+                              {m.similarityScore}
+                              {t.duplicateCheck.similaritySuffix}
+                            </span>
+                          </div>
+                          <p className="mt-0.5 text-[11px] text-slate-600">
+                            {m.locationDescription}
+                            {m.gsDivision ? ` · ${t.address.gsDivision}: ${m.gsDivision}` : ''}
+                          </p>
+                          <p className="mt-1 text-[11px] text-amber-900">{m.reason}</p>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="flex flex-col gap-2 pt-1">
+                      <button
+                        type="button"
+                        disabled={confirming}
+                        onClick={() => handleConfirmSubmission(true)}
+                        className="min-h-[42px] w-full rounded-lg bg-amber-700 px-3 py-2 text-xs font-semibold text-white hover:bg-amber-800 disabled:opacity-50"
+                      >
+                        {confirming ? t.duplicateCheck.submitting : t.duplicateCheck.confirmSeparate}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDuplicateMatches([]);
+                          onNavigate('projects');
+                        }}
+                        className="min-h-[38px] w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                      >
+                        {t.duplicateCheck.viewInProjects}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 <div className="mt-5 border-t border-slate-100 pt-4">
                   <button
                     type="button"
                     disabled={confirming || (!readyForConfirmation && !canConfirmManually)}
-                    onClick={handleConfirmSubmission}
+                    onClick={() => handleConfirmSubmission(false)}
                     className="min-h-[46px] w-full rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500"
                   >
                     {confirming ? t.projects.submittingChange : t.chat.confirmSubmit}

@@ -50,6 +50,7 @@ import {
   askProjectDoubt,
   createDirectProject,
   createProjectFieldEvent,
+  findPotentialDuplicateProjects,
   getAuthorizedAttachmentFile,
   listScopedProjects,
   recordFormalVerificationDecision,
@@ -78,13 +79,25 @@ function sendError(res: Response, error: unknown, fallback = 'Request failed.') 
       issues: error.issues,
     });
   }
-  const errObj = error as { statusCode?: number; message?: string };
+  const errObj = error as {
+    statusCode?: number;
+    message?: string;
+    code?: string;
+    duplicates?: unknown[];
+  };
   const status = typeof errObj?.statusCode === 'number' ? errObj.statusCode : 500;
   const message = status < 500 ? errObj.message || fallback : fallback;
   if (status >= 500) {
     console.error('API route error:', error);
   }
-  return res.status(status).json({ error: message });
+  const body: Record<string, unknown> = { error: message };
+  if (status < 500 && typeof errObj?.code === 'string') {
+    body.code = errObj.code;
+  }
+  if (status < 500 && Array.isArray(errObj?.duplicates)) {
+    body.duplicates = errObj.duplicates;
+  }
+  return res.status(status).json(body);
 }
 
 // Ensure demo dataset exists on first API call (no eager startup probes)
@@ -341,6 +354,38 @@ apiRouter.get('/projects', requireAuth, async (req: AuthRequest, res: Response) 
   }
 });
 
+apiRouter.post('/projects/check-duplicates', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const parsed = z
+      .object({
+        vaddaraId: z.string().uuid().nullable().optional(),
+        title: z.string().trim().min(2).max(200),
+        category: z.enum(projectCategories).default('OTHER'),
+        gsDivision: z.string().trim().max(160).nullable().optional(),
+        locationDescription: z.string().trim().min(2).max(300),
+        landmark: z.string().trim().max(200).nullable().optional(),
+        existingProblem: z.string().trim().max(2500).nullable().optional(),
+        language: languageSchema.optional(),
+      })
+      .parse(req.body);
+
+    const duplicates = await findPotentialDuplicateProjects({
+      actorAssignments: req.authUser!.assignments,
+      language: parsed.language ?? req.authUser!.preferredLanguage,
+      vaddaraId: parsed.vaddaraId ?? null,
+      title: parsed.title,
+      category: parsed.category,
+      locationDescription: parsed.locationDescription,
+      gsDivision: parsed.gsDivision ?? null,
+      landmark: parsed.landmark ?? null,
+      existingProblem: parsed.existingProblem ?? null,
+    });
+    res.json({ duplicates });
+  } catch (error) {
+    sendError(res, error, 'Could not check duplicate projects.');
+  }
+});
+
 apiRouter.post('/projects', requireAuth, async (req: AuthRequest, res: Response) => {
   try {
     const parsed = z
@@ -357,6 +402,7 @@ apiRouter.post('/projects', requireAuth, async (req: AuthRequest, res: Response)
         beneficiaries: z.string().trim().max(300).nullable().optional(),
         affectedHouseholds: z.number().int().nonnegative().nullable().optional(),
         communityPriority: z.enum(['URGENT', 'HIGH', 'MEDIUM', 'LOW']).optional(),
+        confirmNotDuplicate: z.boolean().optional(),
       })
       .parse(req.body);
 
@@ -376,6 +422,7 @@ apiRouter.post('/projects', requireAuth, async (req: AuthRequest, res: Response)
       beneficiaries: parsed.beneficiaries ?? null,
       affectedHouseholds: parsed.affectedHouseholds ?? null,
       communityPriority: parsed.communityPriority,
+      confirmNotDuplicate: parsed.confirmNotDuplicate ?? false,
       ipAddress: getClientIp(req),
     });
     res.status(201).json({ project });
@@ -753,11 +800,14 @@ apiRouter.post('/conversations/:id/confirm', requireAuth, async (req: AuthReques
   try {
     const conversationId = z.string().uuid().parse(req.params.id);
     const overridePayload = z.record(z.string(), z.unknown()).optional().parse(req.body?.overridePayload);
+    const confirmNotDuplicate = z.boolean().optional().parse(req.body?.confirmNotDuplicate);
     const project = await confirmDraftAsProject({
       userId: req.authUser!.id,
       assignments: req.authUser!.assignments,
+      preferredLanguage: req.authUser!.preferredLanguage,
       conversationId,
       overridePayload,
+      confirmNotDuplicate: confirmNotDuplicate ?? false,
       ipAddress: getClientIp(req),
     });
     res.status(201).json({ project });
@@ -871,10 +921,18 @@ const voiceTranscribeSchema = z.object({
 apiRouter.post('/voice/transcribe', requireAuth, async (req: AuthRequest, res: Response) => {
   try {
     const parsed = voiceTranscribeSchema.parse(req.body);
+    const scopeParts = Array.from(
+      new Set(
+        req.authUser!.assignments
+          .map((a) => a.geographicUnitNameEn)
+          .filter((v): v is string => Boolean(v))
+      )
+    );
     const result = await transcribeVoiceAudio({
       audioBase64: parsed.audioBase64,
       mimeType: parsed.mimeType,
       language: parsed.language,
+      scopeContext: scopeParts.length > 0 ? scopeParts.join(', ') : null,
     });
     res.json(result);
   } catch (error) {

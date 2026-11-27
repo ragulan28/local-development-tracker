@@ -21,7 +21,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import { apiFetch, apiPostDownloadFile } from '../../lib/api-client.ts';
+import { ApiError, apiFetch, apiPostDownloadFile } from '../../lib/api-client.ts';
 import {
   CATEGORY_LABELS,
   CHANGE_FIELD_LABELS_I18N,
@@ -37,6 +37,7 @@ import {
 import {
   DocumentFormat,
   LanguageCode,
+  PotentialDuplicateDTO,
   ProjectChangeRequestDTO,
   ProjectDTO,
   UserProfileDTO,
@@ -116,6 +117,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
   const [changeReason, setChangeReason] = useState('');
   const [saving, setSaving] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
+  const [duplicateMatches, setDuplicateMatches] = useState<PotentialDuplicateDTO[]>([]);
 
   // Per-project expandable workspace tabs
   const [openTabs, setOpenTabs] = useState<Record<string, ProjectSectionTab | null>>({});
@@ -371,11 +373,11 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
     setNewBeneficiaries('');
     setNewHouseholds('');
     setModalError(null);
+    setDuplicateMatches([]);
     setShowCreateModal(true);
   };
 
-  const handleCreateProject = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitCreateProject = async (confirmNotDuplicate: boolean) => {
     setCreatingProject(true);
     setModalError(null);
     try {
@@ -397,8 +399,10 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
           beneficiaries: newBeneficiaries.trim() || null,
           affectedHouseholds: parsedHouseholds,
           communityPriority: newPriority,
+          confirmNotDuplicate,
         },
       });
+      setDuplicateMatches([]);
       setShowCreateModal(false);
       setBanner({
         type: 'success',
@@ -406,10 +410,25 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
       });
       onRefresh();
     } catch (err) {
-      setModalError(err instanceof Error ? err.message : 'Could not create project.');
+      if (
+        err instanceof ApiError &&
+        err.status === 409 &&
+        err.code === 'DUPLICATE_CONFIRMATION_REQUIRED' &&
+        Array.isArray(err.data?.duplicates)
+      ) {
+        setDuplicateMatches(err.data.duplicates as PotentialDuplicateDTO[]);
+        setModalError(null);
+      } else {
+        setModalError(err instanceof Error ? err.message : 'Could not create project.');
+      }
     } finally {
       setCreatingProject(false);
     }
+  };
+
+  const handleCreateProject = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitCreateProject(false);
   };
 
   const handleFilteredExport = async (format: DocumentFormat) => {
@@ -1721,7 +1740,10 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                   required
                   minLength={3}
                   value={newTitle}
-                  onChange={(e) => setNewTitle(e.target.value)}
+                  onChange={(e) => {
+                    setNewTitle(e.target.value);
+                    if (duplicateMatches.length > 0) setDuplicateMatches([]);
+                  }}
                   placeholder={t.projects.projectTitlePlaceholder}
                   className="min-h-[42px] w-full rounded-lg border border-slate-300 px-3 text-sm"
                 />
@@ -1788,7 +1810,10 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                       required
                       minLength={3}
                       value={newLocation}
-                      onChange={(e) => setNewLocation(e.target.value)}
+                      onChange={(e) => {
+                        setNewLocation(e.target.value);
+                        if (duplicateMatches.length > 0) setDuplicateMatches([]);
+                      }}
                       className="min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
                     />
                   </div>
@@ -1799,7 +1824,10 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                     <input
                       type="text"
                       value={newGsDivision}
-                      onChange={(e) => setNewGsDivision(e.target.value)}
+                      onChange={(e) => {
+                        setNewGsDivision(e.target.value);
+                        if (duplicateMatches.length > 0) setDuplicateMatches([]);
+                      }}
                       placeholder={t.address.gsPlaceholder}
                       className="min-h-[40px] w-full rounded-lg border border-slate-300 bg-white px-3 text-sm"
                     />
@@ -1874,10 +1902,92 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                 />
               </div>
 
+              {duplicateMatches.length > 0 && (
+                <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 space-y-3">
+                  <div className="flex items-start gap-2.5">
+                    <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
+                    <div>
+                      <h4 className="text-sm font-semibold text-amber-950">
+                        {t.duplicateCheck.heading}
+                      </h4>
+                      <p className="mt-0.5 text-xs text-amber-900">
+                        {t.duplicateCheck.subtitle}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="space-y-2">
+                    {duplicateMatches.map((m) => (
+                      <div
+                        key={m.id}
+                        className="rounded-lg border border-amber-200 bg-white p-3 text-xs"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-semibold text-slate-900">{m.title}</span>
+                          <div className="flex items-center gap-1.5">
+                            <span className="rounded bg-amber-100 px-1.5 py-0.5 font-medium text-amber-900">
+                              {m.similarityScore}
+                              {t.duplicateCheck.similaritySuffix}
+                            </span>
+                            <span className="rounded bg-slate-100 px-1.5 py-0.5 font-medium text-slate-700">
+                              {labelOf(STATUS_LABELS, m.status, language)}
+                            </span>
+                          </div>
+                        </div>
+                        <p className="mt-1 text-slate-600">
+                          {m.locationDescription}
+                          {m.gsDivision ? ` · ${t.address.gsDivision}: ${m.gsDivision}` : ''}
+                          {m.vaddaraName ? ` · ${m.vaddaraName}` : ''}
+                        </p>
+                        <p className="mt-1 text-amber-900">{m.reason}</p>
+                        <div className="mt-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowCreateModal(false);
+                              setDuplicateMatches([]);
+                              setStatusFilter('ALL');
+                              setCategoryFilter('ALL');
+                              setPriorityFilter('ALL');
+                              setSearch(m.title);
+                            }}
+                            className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-800 hover:bg-slate-100"
+                          >
+                            {t.duplicateCheck.viewExisting}
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap justify-end gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDuplicateMatches([]);
+                        setShowCreateModal(false);
+                      }}
+                      className="min-h-[40px] rounded-lg border border-slate-300 bg-white px-4 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                    >
+                      {t.common.cancel}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={creatingProject}
+                      onClick={() => submitCreateProject(true)}
+                      className="min-h-[40px] rounded-lg bg-amber-700 px-4 text-xs font-semibold text-white hover:bg-amber-800 disabled:opacity-50"
+                    >
+                      {creatingProject ? t.duplicateCheck.submitting : t.duplicateCheck.confirmSeparate}
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setShowCreateModal(false)}
+                  onClick={() => {
+                    setDuplicateMatches([]);
+                    setShowCreateModal(false);
+                  }}
                   className="min-h-[42px] rounded-lg border border-slate-300 px-4 text-sm font-medium text-slate-700 hover:bg-slate-50"
                 >
                   {t.common.cancel}
