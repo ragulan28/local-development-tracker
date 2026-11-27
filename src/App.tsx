@@ -8,10 +8,12 @@ import {
   LayoutDashboard,
   LogOut,
   MessageSquare,
+  MoreHorizontal,
   ScrollText,
   User,
   Users,
   WifiOff,
+  X,
 } from 'lucide-react';
 import { LoginView } from './components/auth/LoginView.tsx';
 import { BoardMemberChat } from './components/chat/BoardMemberChat.tsx';
@@ -44,6 +46,7 @@ export default function App() {
   const [language, setLanguage] = useState<LanguageCode>('en');
   const [user, setUser] = useState<UserProfileDTO | null>(null);
   const [activeTab, setActiveTab] = useState<string>('dashboard');
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
 
   const [projects, setProjects] = useState<ProjectDTO[]>([]);
   const [scopedUsers, setScopedUsers] = useState<ScopedUserDTO[]>([]);
@@ -258,12 +261,17 @@ export default function App() {
     );
   }
 
-  // Mobile bottom navigation capped to max 5 ergonomic thumb targets
-  const mobileBottomItems = navItems.slice(0, 5);
+  // Mobile bottom navigation capped to max 5 ergonomic thumb targets;
+  // when more than 5 items exist, place overflow items (including Profile & Sign Out) in a "More" bottom sheet
+  const hasMobileOverflow = navItems.length > 5;
+  const mobileBottomItems = hasMobileOverflow ? navItems.slice(0, 4) : navItems;
+  const mobileOverflowItems = hasMobileOverflow ? navItems.slice(4) : [];
+  const isOverflowActive = mobileOverflowItems.some((item) => item.key === activeTab);
+  const moreLabel = language === 'ta' ? 'மேலும்' : language === 'si' ? 'තවත්' : 'More';
   const currentTabLabel = navItems.find((i) => i.key === activeTab)?.label || t.appName;
 
   return (
-    <div className="flex min-h-screen bg-slate-50 text-slate-900">
+    <div className="flex min-h-[100dvh] bg-slate-50 text-slate-900">
       {/* Desktop Sidebar (256px) */}
       <aside className="hidden w-64 shrink-0 flex-col border-r border-slate-200 bg-white lg:flex">
         <div className="border-b border-slate-200 px-5 py-4">
@@ -310,15 +318,15 @@ export default function App() {
       {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Compact Sticky Top Bar (52px on mobile to respect 15% sticky cap) */}
-        <header className="sticky top-0 z-30 flex h-[56px] items-center justify-between gap-4 border-b border-slate-200 bg-white/95 px-4 backdrop-blur-sm sm:px-6">
-          <div className="flex min-w-0 items-center gap-2 text-sm">
+        <header className="sticky top-0 z-30 flex h-[52px] items-center justify-between gap-2 border-b border-slate-200 bg-white/95 px-3 backdrop-blur-sm sm:h-[56px] sm:gap-4 sm:px-6">
+          <div className="flex min-w-0 items-center gap-1.5 text-sm sm:gap-2">
             <span className="font-display font-bold text-slate-900 lg:hidden">{t.appName}</span>
             <span className="hidden text-slate-400 lg:inline">{t.appName}</span>
             <span aria-hidden="true" className="text-slate-300">/</span>
             <span className="truncate font-semibold text-slate-900">{currentTabLabel}</span>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0 sm:gap-2.5">
             <div className="flex items-center rounded-lg bg-slate-100 p-0.5">
               {(['en', 'ta', 'si'] as LanguageCode[]).map((code) => (
                 <button
@@ -341,7 +349,13 @@ export default function App() {
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 pb-24 sm:px-6 lg:pb-8">
+        <main
+          className={`mx-auto w-full max-w-6xl flex-1 lg:pb-8 ${
+            activeTab === 'chat'
+              ? 'px-2 pt-2 pb-[calc(4.5rem+env(safe-area-inset-bottom))] sm:px-6 sm:py-6'
+              : 'px-3 py-4 pb-[calc(5rem+env(safe-area-inset-bottom))] sm:px-6 sm:py-6'
+          }`}
+        >
           {translatingProjects && (
             <div className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-900">
               {t.projects.translatingBanner}
@@ -457,23 +471,30 @@ export default function App() {
         </main>
       </div>
 
-      {/* Mobile Fixed Bottom Thumb-Zone Navigation (56px height) */}
+      {/* Mobile Fixed Bottom Thumb-Zone Navigation (56px height + safe-area inset) */}
       <nav
         aria-label="Mobile Navigation"
-        className="fixed bottom-0 left-0 right-0 z-40 border-t border-slate-200 bg-white/95 backdrop-blur-sm lg:hidden"
+        className="fixed bottom-0 left-0 right-0 z-40 border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-sm lg:hidden"
       >
         <div
           className="grid h-14 items-center"
-          style={{ gridTemplateColumns: `repeat(${mobileBottomItems.length}, minmax(0, 1fr))` }}
+          style={{
+            gridTemplateColumns: `repeat(${
+              mobileBottomItems.length + (hasMobileOverflow ? 1 : 0)
+            }, minmax(0, 1fr))`,
+          }}
         >
           {mobileBottomItems.map((item) => {
             const Icon = item.icon;
-            const isActive = activeTab === item.key;
+            const isActive = activeTab === item.key && !mobileMoreOpen;
             return (
               <button
                 key={item.key}
                 type="button"
-                onClick={() => setActiveTab(item.key)}
+                onClick={() => {
+                  setActiveTab(item.key);
+                  setMobileMoreOpen(false);
+                }}
                 className={`flex min-h-[48px] flex-col items-center justify-center gap-0.5 px-1 transition-colors ${
                   isActive ? 'text-rose-800' : 'text-slate-500'
                 }`}
@@ -483,12 +504,104 @@ export default function App() {
               </button>
             );
           })}
+
+          {hasMobileOverflow && (
+            <button
+              type="button"
+              onClick={() => setMobileMoreOpen((v) => !v)}
+              aria-expanded={mobileMoreOpen}
+              className={`flex min-h-[48px] flex-col items-center justify-center gap-0.5 px-1 transition-colors ${
+                mobileMoreOpen || isOverflowActive ? 'text-rose-800' : 'text-slate-500'
+              }`}
+            >
+              <MoreHorizontal className="h-5 w-5" />
+              <span className="max-w-full truncate text-[10px] font-medium">{moreLabel}</span>
+            </button>
+          )}
         </div>
       </nav>
 
+      {/* Mobile "More" Bottom Sheet for Overflow Navigation Items */}
+      {mobileMoreOpen && hasMobileOverflow && (
+        <div
+          className="fixed inset-0 z-50 flex items-end bg-slate-900/50 backdrop-blur-xs lg:hidden"
+          onClick={() => setMobileMoreOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label={moreLabel}
+        >
+          <div
+            className="w-full rounded-t-3xl border-t border-slate-200 bg-white pb-[max(1rem,env(safe-area-inset-bottom))] shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mx-auto my-2.5 h-1 w-10 rounded-full bg-slate-300" />
+            <div className="flex items-center justify-between border-b border-slate-100 px-5 pb-3 pt-1">
+              <div className="min-w-0">
+                <div className="truncate text-sm font-semibold text-slate-900">{user.fullName}</div>
+                <div className="truncate font-mono text-xs text-slate-500 tabular-nums">
+                  {user.phoneNumber}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMobileMoreOpen(false)}
+                aria-label="Close menu"
+                className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="max-h-[60dvh] space-y-1 overflow-y-auto p-3">
+              {mobileOverflowItems.map((item) => {
+                const Icon = item.icon;
+                const isActive = activeTab === item.key;
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => {
+                      setActiveTab(item.key);
+                      setMobileMoreOpen(false);
+                    }}
+                    className={`flex min-h-[48px] w-full items-center gap-3 rounded-xl px-4 text-sm font-medium transition-colors ${
+                      isActive
+                        ? 'bg-rose-50 text-rose-900'
+                        : 'text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    <Icon
+                      className={`h-4 w-4 shrink-0 ${
+                        isActive ? 'text-rose-800' : 'text-slate-500'
+                      }`}
+                    />
+                    <span className="truncate">{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-4 pt-3">
+              <PWAInstallButton compact />
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMoreOpen(false);
+                  void handleLogout();
+                }}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              >
+                <LogOut className="h-4 w-4" />
+                <span>{t.signOut}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Non-Intrusive Offline Connectivity Banner */}
       {!isOnline && (
-        <div className="fixed bottom-16 left-4 right-4 z-50 flex items-center gap-2 rounded-lg bg-amber-800 px-4 py-2.5 text-xs font-medium text-white lg:bottom-4 lg:left-auto lg:right-4">
+        <div className="fixed bottom-[calc(4.25rem+env(safe-area-inset-bottom))] left-3 right-3 z-50 flex items-center gap-2 rounded-lg bg-amber-800 px-4 py-2.5 text-xs font-medium text-white lg:bottom-4 lg:left-auto lg:right-4">
           <WifiOff className="h-4 w-4 shrink-0" />
           <span>{t.common.offline}</span>
         </div>
@@ -548,8 +661,8 @@ const ProfileSettingsPanel: React.FC<{
   };
 
   return (
-    <div className="max-w-2xl space-y-6">
-      <section className="rounded-xl border border-slate-200 bg-white p-6">
+    <div className="max-w-2xl space-y-4 sm:space-y-6">
+      <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-6">
         <h1 className="text-lg font-semibold text-slate-900">{user.fullName}</h1>
         <div className="mt-1 font-mono text-sm text-slate-600 tabular-nums">
           {user.phoneNumber}
@@ -602,7 +715,7 @@ const ProfileSettingsPanel: React.FC<{
         </div>
       </section>
 
-      <section className="rounded-xl border border-slate-200 bg-white p-6">
+      <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-6">
         <h2 className="text-base font-semibold text-slate-900">{t.profile.credentialsHeading}</h2>
         <p className="mt-1 text-xs text-slate-600">{t.profile.credentialsHint}</p>
 
@@ -658,7 +771,7 @@ const ProfileSettingsPanel: React.FC<{
           <button
             type="submit"
             disabled={saving}
-            className="min-h-[44px] rounded-lg bg-rose-800 px-5 text-sm font-semibold text-white hover:bg-rose-900 disabled:opacity-50"
+            className="min-h-[46px] w-full rounded-lg bg-rose-800 px-5 text-sm font-semibold text-white hover:bg-rose-900 disabled:opacity-50 sm:min-h-[44px] sm:w-auto"
           >
             {saving ? t.profile.saving : t.common.save}
           </button>

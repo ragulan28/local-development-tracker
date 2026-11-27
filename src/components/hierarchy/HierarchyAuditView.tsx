@@ -11,10 +11,10 @@ interface HierarchyAuditViewProps {
 
 const LEVEL_INDENT: Record<string, string> = {
   COUNTRY: 'pl-0',
-  PROVINCE: 'pl-4',
-  DISTRICT: 'pl-8',
-  DIVISION: 'pl-12',
-  VADDARA: 'pl-16',
+  PROVINCE: 'pl-2.5 sm:pl-4',
+  DISTRICT: 'pl-5 sm:pl-8',
+  DIVISION: 'pl-7 sm:pl-12',
+  VADDARA: 'pl-9 sm:pl-16',
 };
 
 export const HierarchyAuditView: React.FC<HierarchyAuditViewProps> = ({
@@ -28,20 +28,20 @@ export const HierarchyAuditView: React.FC<HierarchyAuditViewProps> = ({
   if (mode === 'hierarchy') {
     return (
       <section className="rounded-xl border border-slate-200 bg-white">
-        <div className="border-b border-slate-200 px-6 py-4">
+        <div className="border-b border-slate-200 px-4 py-3.5 sm:px-6 sm:py-4">
           <h1 className="text-base font-semibold text-slate-900">{t.hierarchy.title}</h1>
           <p className="mt-0.5 text-xs text-slate-600">{t.hierarchy.subtitle}</p>
         </div>
 
-        <div className="divide-y divide-slate-100 px-6 py-2">
+        <div className="divide-y divide-slate-100 px-4 py-2 sm:px-6">
           {units.map((u) => (
             <div
               key={u.id}
-              className={`flex flex-wrap items-center justify-between gap-2 py-3 ${
+              className={`flex flex-wrap items-center justify-between gap-1.5 py-3 sm:gap-2 ${
                 LEVEL_INDENT[u.level] || ''
               }`}
             >
-              <div>
+              <div className="min-w-0">
                 <div className="text-sm font-medium text-slate-900">
                   {getUnitName(u, language)}
                 </div>
@@ -57,7 +57,9 @@ export const HierarchyAuditView: React.FC<HierarchyAuditViewProps> = ({
                   )}
                 </div>
               </div>
-              <span className="font-mono text-xs text-slate-400">{u.lineagePath}</span>
+              <span className="max-w-full truncate font-mono text-[11px] text-slate-400 sm:text-xs">
+                {u.lineagePath}
+              </span>
             </div>
           ))}
         </div>
@@ -67,12 +69,45 @@ export const HierarchyAuditView: React.FC<HierarchyAuditViewProps> = ({
 
   return (
     <section className="rounded-xl border border-slate-200 bg-white">
-      <div className="border-b border-slate-200 px-6 py-4">
+      <div className="border-b border-slate-200 px-4 py-3.5 sm:px-6 sm:py-4">
         <h1 className="text-base font-semibold text-slate-900">{t.hierarchy.auditTitle}</h1>
         <p className="mt-0.5 text-xs text-slate-600">{t.hierarchy.auditSubtitle}</p>
       </div>
 
-      <div className="overflow-x-auto">
+      {/* Mobile Audit Cards */}
+      <div className="divide-y divide-slate-100 md:hidden">
+        {auditLogs.map((log) => (
+          <div key={log.id} className="space-y-1.5 p-4 text-xs">
+            <div className="flex items-start justify-between gap-2">
+              <span className="font-mono font-semibold text-slate-900 break-all">{log.action}</span>
+              <span className="shrink-0 font-mono text-[11px] text-slate-500 tabular-nums">
+                {new Date(log.createdAt).toLocaleDateString()}
+              </span>
+            </div>
+            <div className="text-slate-700">
+              <span className="font-medium">{log.actorName || t.dashboard.systemActor}</span>
+              {log.actorPhone && (
+                <span className="font-mono text-[11px] text-slate-500"> · {log.actorPhone}</span>
+              )}
+            </div>
+            <div className="text-[11px] text-slate-500">
+              {log.targetType} / <span className="font-mono">{log.targetId.slice(0, 8)}</span>
+              {' · '}
+              <span className="font-mono tabular-nums">
+                {new Date(log.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+              </span>
+            </div>
+            {(log.reason || log.newState) && (
+              <div className="rounded-md bg-slate-50 px-2.5 py-1.5 text-[11px] text-slate-700 break-words">
+                {log.reason || JSON.stringify(log.newState)}
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+
+      {/* Desktop Table */}
+      <div className="hidden overflow-x-auto md:block">
         <table className="w-full text-left text-xs">
           <thead className="border-b border-slate-200 bg-slate-50 font-medium text-slate-600">
             <tr>

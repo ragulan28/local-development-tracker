@@ -106,8 +106,8 @@ export const VerificationView: React.FC<VerificationViewProps> = ({
   };
 
   return (
-    <div className="space-y-6">
-      <div className="rounded-xl border border-slate-200 bg-white p-5">
+    <div className="space-y-4 sm:space-y-6">
+      <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
         <h1 className="text-lg font-semibold text-slate-900">{t.nav.verification}</h1>
         <p className="mt-1 text-sm text-slate-600">{t.governance.presidentRule}</p>
       </div>
@@ -166,15 +166,15 @@ export const VerificationView: React.FC<VerificationViewProps> = ({
                   ))}
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2.5">
+                <div className="flex items-center gap-2 sm:flex-wrap sm:gap-2.5">
                   <button
                     type="button"
                     disabled={busyId === request.id}
                     onClick={() => reviewChangeRequest(project.id, request.id, 'APPROVE')}
-                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-emerald-700 px-4 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+                    className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-emerald-700 px-3 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50 sm:min-h-[40px] sm:flex-initial sm:px-4"
                   >
-                    <CheckCircle2 className="h-4 w-4" />
-                    {t.governance.approveApplyChange}
+                    <CheckCircle2 className="h-4 w-4 shrink-0" />
+                    <span className="truncate">{t.governance.approveApplyChange}</span>
                   </button>
                   <button
                     type="button"
@@ -185,10 +185,10 @@ export const VerificationView: React.FC<VerificationViewProps> = ({
                       );
                       setChangeRejectReason('');
                     }}
-                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-red-300 bg-white px-4 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                    className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-lg border border-red-300 bg-white px-3 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50 sm:min-h-[40px] sm:flex-initial sm:px-4"
                   >
-                    <XCircle className="h-4 w-4" />
-                    {t.governance.rejectChange}
+                    <XCircle className="h-4 w-4 shrink-0" />
+                    <span className="truncate">{t.governance.rejectChange}</span>
                   </button>
                 </div>
 
@@ -260,7 +260,7 @@ export const VerificationView: React.FC<VerificationViewProps> = ({
                 : p.provinceNameEn;
 
             return (
-              <div key={p.id} className="p-5 sm:p-6">
+              <div key={p.id} className="p-4 sm:p-6">
                 <div className="flex flex-col gap-1">
                   <h2 className="text-base font-semibold text-slate-900">{p.title}</h2>
                   <div className="text-xs text-slate-500">
@@ -331,15 +331,15 @@ export const VerificationView: React.FC<VerificationViewProps> = ({
                 </div>
 
                 {/* Strictly TWO formal actions: Verify or Reject (with mandatory reason) */}
-                <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-slate-100 pt-4">
+                <div className="mt-5 flex items-center gap-2.5 border-t border-slate-100 pt-4 sm:flex-wrap sm:gap-3">
                   <button
                     type="button"
                     disabled={busyId === p.id}
                     onClick={() => submitDecision(p.id, 'VERIFY')}
-                    className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-emerald-700 px-4 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+                    className="inline-flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-lg bg-emerald-700 px-4 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50 sm:min-h-[44px] sm:flex-initial"
                   >
-                    <CheckCircle2 className="h-4 w-4" />
-                    {t.governance.verify}
+                    <CheckCircle2 className="h-4 w-4 shrink-0" />
+                    <span>{t.governance.verify}</span>
                   </button>
 
                   <button
@@ -349,10 +349,10 @@ export const VerificationView: React.FC<VerificationViewProps> = ({
                       setSelectedRejectId(selectedRejectId === p.id ? null : p.id);
                       setReason('');
                     }}
-                    className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-red-300 bg-white px-4 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                    className="inline-flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-lg border border-red-300 bg-white px-4 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50 sm:min-h-[44px] sm:flex-initial"
                   >
-                    <XCircle className="h-4 w-4" />
-                    {t.governance.reject}
+                    <XCircle className="h-4 w-4 shrink-0" />
+                    <span>{t.governance.reject}</span>
                   </button>
                 </div>
 

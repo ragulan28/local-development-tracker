@@ -61,14 +61,14 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
   const inactiveAccountsCount = scopedUsers.length - activeAccountsCount;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
       {/* Header Summary */}
-      <section className="flex flex-wrap items-start justify-between gap-4 rounded-xl border border-slate-200 bg-white p-6">
+      <section className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:gap-4 sm:p-6">
         <div className="min-w-0 flex-1">
           <div className="text-xs font-medium text-rose-800">
             {user.assignments.map((a) => ROLE_LABELS[a.roleCode][language]).join(' · ')}
           </div>
-          <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">
+          <h1 className="mt-1 text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
             {user.fullName}
           </h1>
           <p className="mt-1.5 text-sm text-slate-600">
@@ -89,51 +89,51 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
       </section>
 
       {/* Single-elevation KPI Strip */}
-      <section className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <div className="rounded-xl border border-slate-200 bg-white p-5">
+      <section className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+        <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
           <div className="text-xs font-medium text-slate-500">{t.dashboard.scopedAccounts}</div>
-          <div className="mt-2 font-mono text-2xl font-semibold text-slate-900 tabular-nums">
+          <div className="mt-1.5 font-mono text-2xl font-semibold text-slate-900 tabular-nums sm:mt-2">
             {loading && scopedUsers.length === 0 ? '—' : scopedUsers.length}
           </div>
         </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-5">
+        <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
           <div className="text-xs font-medium text-slate-500">{t.dashboard.geographicUnits}</div>
-          <div className="mt-2 font-mono text-2xl font-semibold text-slate-900 tabular-nums">
+          <div className="mt-1.5 font-mono text-2xl font-semibold text-slate-900 tabular-nums sm:mt-2">
             {loading && units.length === 0 ? '—' : units.length}
           </div>
         </div>
         {!isSuperAdminOnly ? (
           <>
-            <div className="rounded-xl border border-slate-200 bg-white p-5">
+            <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
               <div className="text-xs font-medium text-slate-500">
                 {t.dashboard.pendingVerification}
               </div>
-              <div className="mt-2 font-mono text-2xl font-semibold text-amber-700 tabular-nums">
+              <div className="mt-1.5 font-mono text-2xl font-semibold text-amber-700 tabular-nums sm:mt-2">
                 {loading && projects.length === 0 ? '—' : submittedCount}
               </div>
             </div>
-            <div className="rounded-xl border border-slate-200 bg-white p-5">
+            <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
               <div className="text-xs font-medium text-slate-500">
                 {t.dashboard.verifiedProposals}
               </div>
-              <div className="mt-2 font-mono text-2xl font-semibold text-emerald-700 tabular-nums">
+              <div className="mt-1.5 font-mono text-2xl font-semibold text-emerald-700 tabular-nums sm:mt-2">
                 {loading && projects.length === 0 ? '—' : verifiedCount}
               </div>
             </div>
           </>
         ) : (
           <>
-            <div className="rounded-xl border border-slate-200 bg-white p-5">
+            <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
               <div className="text-xs font-medium text-slate-500">{t.dashboard.activeAccounts}</div>
-              <div className="mt-2 font-mono text-2xl font-semibold text-emerald-700 tabular-nums">
+              <div className="mt-1.5 font-mono text-2xl font-semibold text-emerald-700 tabular-nums sm:mt-2">
                 {loading && scopedUsers.length === 0 ? '—' : activeAccountsCount}
               </div>
             </div>
-            <div className="rounded-xl border border-slate-200 bg-white p-5">
+            <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
               <div className="text-xs font-medium text-slate-500">
                 {t.dashboard.auditEventsLogged}
               </div>
-              <div className="mt-2 font-mono text-2xl font-semibold text-slate-900 tabular-nums">
+              <div className="mt-1.5 font-mono text-2xl font-semibold text-slate-900 tabular-nums sm:mt-2">
                 {loading && auditLogs.length === 0 ? '—' : auditLogs.length}
               </div>
             </div>
@@ -142,8 +142,8 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
       </section>
 
       {/* Authorized Next Actions & Recent Records */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <section className="rounded-xl border border-slate-200 bg-white p-6 lg:col-span-7">
+      <div className="grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-12">
+        <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-6 lg:col-span-7">
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
             <h2 className="text-base font-semibold text-slate-900">
               {isSuperAdminOnly ? t.dashboard.recentAudit : t.dashboard.recentProposals}
@@ -220,52 +220,52 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
           )}
         </section>
 
-        <section className="rounded-xl border border-slate-200 bg-white p-6 lg:col-span-5">
+        <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-6 lg:col-span-5">
           <h2 className="border-b border-slate-100 pb-3 text-base font-semibold text-slate-900">
             {isSuperAdminOnly ? t.dashboard.sysAdminSummary : t.dashboard.governanceScopeSummary}
           </h2>
           <dl className="mt-4 space-y-3 text-sm">
             {isSuperAdminOnly ? (
               <>
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <dt className="text-slate-600">{t.dashboard.inactiveAccounts}</dt>
                   <dd className="font-mono font-medium text-slate-900 tabular-nums">
                     {inactiveAccountsCount}
                   </dd>
                 </div>
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <dt className="text-slate-600">{t.dashboard.governanceRole}</dt>
-                  <dd className="text-xs font-medium text-slate-700">
+                  <dd className="text-right text-xs font-medium text-slate-700">
                     {t.dashboard.technicalAdminOnly}
                   </dd>
                 </div>
               </>
             ) : (
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <dt className="text-slate-600">{t.dashboard.rejectedProposals}</dt>
                 <dd className="font-mono font-medium text-slate-900 tabular-nums">{rejectedCount}</dd>
               </div>
             )}
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <dt className="text-slate-600">{t.dashboard.governmentBoundary}</dt>
-              <dd className="text-xs font-medium text-slate-700">
+              <dd className="text-right text-xs font-medium text-slate-700">
                 {t.dashboard.submissionTrackingOnly}
               </dd>
             </div>
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <dt className="text-slate-600">{t.dashboard.publicRegistration}</dt>
-              <dd className="text-xs font-medium text-slate-700">
+              <dd className="text-right text-xs font-medium text-slate-700">
                 {t.dashboard.disabledDelegatedOnly}
               </dd>
             </div>
           </dl>
 
-          <div className="mt-5 flex flex-wrap gap-2 border-t border-slate-100 pt-4">
+          <div className="mt-5 flex flex-col gap-2 border-t border-slate-100 pt-4 sm:flex-row sm:flex-wrap">
             {user.authorizedNavigation.includes('verification') && (
               <button
                 type="button"
                 onClick={() => onNavigate('verification')}
-                className="min-h-[44px] rounded-lg bg-rose-800 px-4 text-xs font-semibold text-white hover:bg-rose-900"
+                className="min-h-[44px] w-full rounded-lg bg-rose-800 px-4 text-xs font-semibold text-white hover:bg-rose-900 sm:w-auto"
               >
                 {t.dashboard.openVerificationQueue}
               </button>
@@ -274,7 +274,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigate('users')}
-                className="min-h-[44px] rounded-lg border border-slate-300 bg-white px-4 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+                className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-4 text-xs font-semibold text-slate-800 hover:bg-slate-50 sm:w-auto"
               >
                 {t.dashboard.manageScopedAccounts}
               </button>
@@ -283,7 +283,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigate('hierarchy')}
-                className="min-h-[44px] rounded-lg border border-slate-300 bg-white px-4 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+                className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-4 text-xs font-semibold text-slate-800 hover:bg-slate-50 sm:w-auto"
               >
                 {t.dashboard.inspectHierarchy}
               </button>

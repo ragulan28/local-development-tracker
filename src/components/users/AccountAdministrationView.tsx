@@ -213,7 +213,7 @@ export const AccountAdministrationView: React.FC<AccountAdministrationViewProps>
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
       {feedback && (
         <div
           className={`rounded-lg border px-4 py-3 text-sm ${
@@ -228,7 +228,7 @@ export const AccountAdministrationView: React.FC<AccountAdministrationViewProps>
 
       {/* Delegated Account Creation Form */}
       {creatableRoles.length > 0 && (
-        <section className="rounded-xl border border-slate-200 bg-white p-6">
+        <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-6">
           <div className="flex items-center gap-2">
             <UserPlus className="h-5 w-5 text-rose-800" />
             <h2 className="text-base font-semibold text-slate-900">{t.users.createHeading}</h2>
@@ -339,7 +339,7 @@ export const AccountAdministrationView: React.FC<AccountAdministrationViewProps>
               <button
                 type="submit"
                 disabled={submitting}
-                className="min-h-[44px] rounded-lg bg-rose-800 px-5 text-sm font-semibold text-white hover:bg-rose-900 disabled:opacity-50"
+                className="min-h-[46px] w-full rounded-lg bg-rose-800 px-5 text-sm font-semibold text-white hover:bg-rose-900 disabled:opacity-50 sm:min-h-[44px] sm:w-auto"
               >
                 {submitting ? t.users.creating : t.users.createButton}
               </button>
@@ -350,7 +350,7 @@ export const AccountAdministrationView: React.FC<AccountAdministrationViewProps>
 
       {/* District Coordinator Only: Alternate Vaddara President Appointment */}
       {isDistrictCoordinator && districtVaddaras.length > 0 && (
-        <section className="rounded-xl border border-slate-200 bg-white p-6">
+        <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-6">
           <div className="flex items-center gap-2">
             <ShieldAlert className="h-5 w-5 text-amber-700" />
             <h2 className="text-base font-semibold text-slate-900">
@@ -417,7 +417,7 @@ export const AccountAdministrationView: React.FC<AccountAdministrationViewProps>
               <button
                 type="submit"
                 disabled={submitting}
-                className="min-h-[44px] rounded-lg bg-slate-900 px-5 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+                className="min-h-[46px] w-full rounded-lg bg-slate-900 px-5 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50 sm:min-h-[44px] sm:w-auto"
               >
                 {t.users.appointButton}
               </button>
@@ -428,13 +428,92 @@ export const AccountAdministrationView: React.FC<AccountAdministrationViewProps>
 
       {/* Scoped User Directory */}
       <section className="rounded-xl border border-slate-200 bg-white">
-        <div className="border-b border-slate-200 px-6 py-4">
+        <div className="border-b border-slate-200 px-4 py-3.5 sm:px-6 sm:py-4">
           <h2 className="text-base font-semibold text-slate-900">
             {t.users.directoryHeading} ({scopedUsers.length})
           </h2>
         </div>
 
-        <div className="overflow-x-auto">
+        {/* Mobile Card List (replaces cramped horizontal table on phones) */}
+        <div className="divide-y divide-slate-100 md:hidden">
+          {scopedUsers.map((u) => (
+            <div key={u.id} className="space-y-2.5 p-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="font-medium text-slate-900">{u.fullName}</div>
+                  <div className="font-mono text-xs text-slate-500 tabular-nums">
+                    {u.phoneNumber}
+                  </div>
+                </div>
+                <span
+                  className={`shrink-0 text-xs font-semibold ${
+                    u.isActive ? 'text-emerald-700' : 'text-red-700'
+                  }`}
+                >
+                  {u.isActive ? t.common.active : t.common.inactive}
+                </span>
+              </div>
+
+              <div className="space-y-0.5 text-xs text-slate-700">
+                {u.assignments.map((a) => {
+                  const geoName =
+                    language === 'ta'
+                      ? a.geographicUnitNameTa || a.geographicUnitNameEn
+                      : language === 'si'
+                      ? a.geographicUnitNameSi || a.geographicUnitNameEn
+                      : a.geographicUnitNameEn;
+                  return (
+                    <div key={a.assignmentId}>
+                      <span className="font-medium">{ROLE_LABELS[a.roleCode][language]}</span>
+                      {a.isAlternateAppointment && ` ${t.profile.alternateAppointment}`}
+                      {geoName && <span className="text-slate-500"> · {geoName}</span>}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {u.id !== user.id && (
+                <div className="flex items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActionModal({ type: 'RESET', target: u });
+                      setActionReason('');
+                      setNewPassword('');
+                    }}
+                    className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-lg border border-slate-200 px-3 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                  >
+                    <KeyRound className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">{t.users.resetPassword}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActionModal({ type: 'STATUS', target: u });
+                      setActionReason('');
+                    }}
+                    className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-lg border border-slate-200 px-3 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                  >
+                    {u.isActive ? (
+                      <>
+                        <UserX className="h-3.5 w-3.5 shrink-0 text-red-600" />
+                        <span className="truncate">{t.users.deactivate}</span>
+                      </>
+                    ) : (
+                      <>
+                        <UserCheck className="h-3.5 w-3.5 shrink-0 text-emerald-700" />
+                        <span className="truncate">{t.users.activate}</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+
+        {/* Desktop Table */}
+        <div className="hidden overflow-x-auto md:block">
           <table className="w-full text-left text-sm">
             <thead className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-600">
               <tr>
@@ -526,11 +605,12 @@ export const AccountAdministrationView: React.FC<AccountAdministrationViewProps>
 
       {/* Account Status / Password Reset Modal */}
       {actionModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-0 backdrop-blur-xs sm:items-center sm:p-4">
           <form
             onSubmit={handleConfirmAccountAction}
-            className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-6"
+            className="w-full max-w-md rounded-t-3xl border border-slate-200 bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-xl sm:p-6"
           >
+            <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-slate-300 sm:hidden" />
             <h3 className="text-base font-semibold text-slate-900">
               {actionModal.type === 'RESET'
                 ? `${t.users.resetPassword} — ${actionModal.target.fullName}`
@@ -571,18 +651,18 @@ export const AccountAdministrationView: React.FC<AccountAdministrationViewProps>
               </div>
             </div>
 
-            <div className="mt-5 flex justify-end gap-2">
+            <div className="mt-5 flex items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setActionModal(null)}
-                className="min-h-[40px] rounded-lg border border-slate-300 px-4 text-xs font-medium text-slate-700"
+                className="min-h-[44px] flex-1 rounded-lg border border-slate-300 px-4 text-xs font-medium text-slate-700 sm:min-h-[40px] sm:flex-initial"
               >
                 {t.common.cancel}
               </button>
               <button
                 type="submit"
                 disabled={submitting}
-                className="min-h-[40px] rounded-lg bg-rose-800 px-4 text-xs font-semibold text-white hover:bg-rose-900"
+                className="min-h-[44px] flex-1 rounded-lg bg-rose-800 px-4 text-xs font-semibold text-white hover:bg-rose-900 sm:min-h-[40px] sm:flex-initial"
               >
                 {t.users.confirmAction}
               </button>

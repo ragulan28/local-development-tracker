@@ -843,10 +843,10 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4 sm:space-y-5">
       {/* Multi-Condition Filter, Create New Project & Multi-Format Export Toolbar */}
-      <section className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+      <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-3.5 sm:p-4">
+        <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between lg:gap-3">
           <div className="relative flex-1">
             <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
@@ -854,38 +854,42 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder={t.projects.searchPlaceholder}
-              className="min-h-[42px] w-full rounded-lg border border-slate-300 bg-white pl-10 pr-4 text-sm text-slate-900 focus:border-rose-700 focus:outline-none"
+              className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white pl-10 pr-4 text-sm text-slate-900 focus:border-rose-700 focus:outline-none sm:min-h-[42px]"
             />
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {canCreateNewProject && (
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+            <div className="flex items-center gap-2">
+              {canCreateNewProject && (
+                <button
+                  type="button"
+                  onClick={openCreateProjectModal}
+                  className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-rose-800 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-rose-900 whitespace-nowrap shrink-0 sm:min-h-[42px] sm:flex-initial"
+                >
+                  <Plus className="h-4 w-4 shrink-0" />
+                  <span className="truncate">{t.projects.newProjectBtn}</span>
+                </button>
+              )}
+
               <button
                 type="button"
-                onClick={openCreateProjectModal}
-                className="inline-flex min-h-[42px] items-center gap-1.5 rounded-lg bg-rose-800 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-rose-900 whitespace-nowrap shrink-0"
+                onClick={() => setShowAdvancedFilters((v) => !v)}
+                className={`inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 sm:min-h-[42px] sm:flex-initial ${
+                  showAdvancedFilters || hasAnyActiveFilter
+                    ? 'border-rose-300 bg-rose-50 text-rose-900'
+                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                }`}
               >
-                <Plus className="h-4 w-4" />
-                <span>{t.projects.newProjectBtn}</span>
+                <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">
+                  {showAdvancedFilters ? t.projects.hideFilters : t.projects.moreFilters}
+                </span>
+                {hasAnyActiveFilter && <span className="font-mono">({filtered.length})</span>}
               </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setShowAdvancedFilters((v) => !v)}
-              className={`inline-flex min-h-[42px] items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                showAdvancedFilters || hasAnyActiveFilter
-                  ? 'border-rose-300 bg-rose-50 text-rose-900'
-                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-              }`}
-            >
-              <SlidersHorizontal className="h-3.5 w-3.5" />
-              <span>{showAdvancedFilters ? t.projects.hideFilters : t.projects.moreFilters}</span>
-              {hasAnyActiveFilter && <span className="font-mono">({filtered.length})</span>}
-            </button>
+            </div>
 
             {/* Multi-format Filtered Export Controls */}
-            <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1">
+            <div className="grid w-full grid-cols-4 items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1 sm:flex sm:w-auto">
               <span className="hidden px-1.5 text-[11px] font-medium text-slate-500 sm:inline">
                 {t.projects.exportFilteredLabel}
               </span>
@@ -895,14 +899,14 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                   type="button"
                   disabled={exportingFormat !== null || filtered.length === 0}
                   onClick={() => handleFilteredExport(fmt)}
-                  className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-transparent bg-white px-2.5 text-xs font-semibold text-slate-700 shadow-2xs transition-colors hover:border-rose-300 hover:text-rose-900 disabled:opacity-40 whitespace-nowrap shrink-0"
+                  className="inline-flex min-h-[36px] items-center justify-center gap-1 rounded-md border border-transparent bg-white px-2 text-xs font-semibold text-slate-700 shadow-2xs transition-colors hover:border-rose-300 hover:text-rose-900 disabled:opacity-40 whitespace-nowrap shrink-0 sm:min-h-[34px] sm:px-2.5"
                 >
                   {fmt === 'XLSX' || fmt === 'CSV' ? (
-                    <FileSpreadsheet className="h-3 w-3 text-emerald-700" />
+                    <FileSpreadsheet className="h-3 w-3 shrink-0 text-emerald-700" />
                   ) : fmt === 'DOCX' ? (
-                    <FileText className="h-3 w-3 text-blue-700" />
+                    <FileText className="h-3 w-3 shrink-0 text-blue-700" />
                   ) : (
-                    <Download className="h-3 w-3 text-rose-700" />
+                    <Download className="h-3 w-3 shrink-0 text-rose-700" />
                   )}
                   <span>{exportingFormat === fmt ? '...' : fmt}</span>
                 </button>
@@ -911,15 +915,15 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
           </div>
         </div>
 
-        {/* Status Quick Tabs */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1 rounded-lg bg-slate-100 p-1">
+        {/* Status Quick Tabs (single-row horizontal scroll on mobile, wrapped on sm+) */}
+        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+          <div className="no-scrollbar flex max-w-full flex-nowrap items-center gap-1 overflow-x-auto rounded-lg bg-slate-100 p-1 sm:flex-wrap">
             {['ALL', 'SUBMITTED', 'VERIFIED', 'IN_PROGRESS', 'COMPLETED', 'REJECTED'].map((st) => (
               <button
                 key={st}
                 type="button"
                 onClick={() => setStatusFilter(st)}
-                className={`min-h-[34px] rounded-md px-2.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                className={`min-h-[36px] rounded-md px-2.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 sm:min-h-[34px] ${
                   statusFilter === st
                     ? 'bg-white text-slate-900 shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
@@ -930,7 +934,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
             ))}
           </div>
 
-          <div className="flex items-center gap-3 text-xs text-slate-500">
+          <div className="flex items-center justify-between gap-3 text-xs text-slate-500 sm:justify-end">
             <span className="font-mono tabular-nums">
               {t.projects.showingPrefix} {filtered.length} {t.projects.ofLabel} {projects.length}{' '}
               {t.projects.projectsLabel}
@@ -1175,7 +1179,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
             const approver = canApproveChange(p);
 
             return (
-              <article key={p.id} className="p-5 sm:p-6">
+              <article key={p.id} className="p-4 sm:p-6">
                 {/* Card Header */}
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                   <div>
@@ -1832,10 +1836,11 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
 
       {/* MODAL 0: CREATE NEW PROJECT IN TAMIL, SINHALA, OR ENGLISH (AUTO-TRANSLATED TO ALL 3) */}
       {showCreateModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-900/50 p-4">
-          <div className="my-8 w-full max-w-2xl rounded-xl border border-slate-200 bg-white p-6">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div>
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-0 backdrop-blur-xs sm:items-center sm:p-4">
+          <div className="max-h-[92dvh] w-full max-w-2xl overflow-y-auto overscroll-contain rounded-t-3xl border border-slate-200 bg-white p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:max-h-[90vh] sm:rounded-xl sm:p-6">
+            <div className="mx-auto mb-2.5 h-1 w-10 rounded-full bg-slate-300 sm:hidden" />
+            <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div className="min-w-0">
                 <h3 className="text-base font-semibold text-slate-900">
                   {t.projects.newProjectTitle}
                 </h3>
@@ -1844,7 +1849,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
               <button
                 type="button"
                 onClick={() => setShowCreateModal(false)}
-                className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"
+                className="flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -2133,21 +2138,21 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                 </div>
               )}
 
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex items-center justify-end gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => {
                     setDuplicateMatches([]);
                     setShowCreateModal(false);
                   }}
-                  className="min-h-[42px] rounded-lg border border-slate-300 px-4 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                  className="min-h-[44px] flex-1 rounded-lg border border-slate-300 px-4 text-sm font-medium text-slate-700 hover:bg-slate-50 sm:min-h-[42px] sm:flex-initial"
                 >
                   {t.common.cancel}
                 </button>
                 <button
                   type="submit"
                   disabled={creatingProject}
-                  className="min-h-[42px] rounded-lg bg-rose-800 px-5 text-sm font-semibold text-white hover:bg-rose-900 disabled:opacity-50"
+                  className="min-h-[44px] flex-1 rounded-lg bg-rose-800 px-5 text-sm font-semibold text-white hover:bg-rose-900 disabled:opacity-50 sm:min-h-[42px] sm:flex-initial"
                 >
                   {creatingProject ? t.projects.creatingProject : t.projects.createProjectSubmit}
                 </button>
@@ -2159,10 +2164,11 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
 
       {/* MODAL 1: REQUEST UPDATE (CHANGE APPROVAL WORKFLOW) */}
       {editingProject && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-900/50 p-4">
-          <div className="my-8 w-full max-w-xl rounded-xl border border-slate-200 bg-white p-6">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div>
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-0 backdrop-blur-xs sm:items-center sm:p-4">
+          <div className="max-h-[92dvh] w-full max-w-xl overflow-y-auto overscroll-contain rounded-t-3xl border border-slate-200 bg-white p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:max-h-[90vh] sm:rounded-xl sm:p-6">
+            <div className="mx-auto mb-2.5 h-1 w-10 rounded-full bg-slate-300 sm:hidden" />
+            <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div className="min-w-0">
                 <h3 className="text-base font-semibold text-slate-900">
                   {t.projects.changeModalTitle}
                 </h3>
@@ -2171,7 +2177,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
               <button
                 type="button"
                 onClick={() => setEditingProject(null)}
-                className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"
+                className="flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -2355,18 +2361,18 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                 />
               </div>
 
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex items-center justify-end gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setEditingProject(null)}
-                  className="min-h-[42px] rounded-lg border border-slate-300 px-4 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                  className="min-h-[44px] flex-1 rounded-lg border border-slate-300 px-4 text-sm font-medium text-slate-700 hover:bg-slate-50 sm:min-h-[42px] sm:flex-initial"
                 >
                   {t.common.cancel}
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="min-h-[42px] rounded-lg bg-rose-800 px-5 text-sm font-semibold text-white hover:bg-rose-900 disabled:opacity-50"
+                  className="min-h-[44px] flex-1 rounded-lg bg-rose-800 px-5 text-sm font-semibold text-white hover:bg-rose-900 disabled:opacity-50 sm:min-h-[42px] sm:flex-initial"
                 >
                   {saving ? t.projects.submittingChange : t.projects.submitForApproval}
                 </button>
@@ -2378,19 +2384,20 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
 
       {/* MODAL 2: LOG FIELD VISIT / MAINTENANCE / DAMAGE REPORT (WITH OPTIONAL PHOTO) */}
       {eventProject && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-900/50 p-4">
-          <div className="my-8 w-full max-w-lg rounded-xl border border-slate-200 bg-white p-6">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div>
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-0 backdrop-blur-xs sm:items-center sm:p-4">
+          <div className="max-h-[92dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-3xl border border-slate-200 bg-white p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:max-h-[90vh] sm:rounded-xl sm:p-6">
+            <div className="mx-auto mb-2.5 h-1 w-10 rounded-full bg-slate-300 sm:hidden" />
+            <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div className="min-w-0">
                 <h3 className="text-base font-semibold text-slate-900">
                   {labelOf(EVENT_TYPE_LABELS, eventType, language)}
                 </h3>
-                <p className="mt-0.5 text-xs text-slate-500">{eventProject.title}</p>
+                <p className="mt-0.5 truncate text-xs text-slate-500">{eventProject.title}</p>
               </div>
               <button
                 type="button"
                 onClick={() => setEventProject(null)}
-                className="flex min-h-[38px] min-w-[38px] items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"
+                className="flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -2524,18 +2531,18 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                 )}
               </div>
 
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex items-center justify-end gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setEventProject(null)}
-                  className="min-h-[40px] rounded-lg border border-slate-300 px-4 text-sm font-medium text-slate-700"
+                  className="min-h-[44px] flex-1 rounded-lg border border-slate-300 px-4 text-sm font-medium text-slate-700 sm:min-h-[40px] sm:flex-initial"
                 >
                   {t.common.cancel}
                 </button>
                 <button
                   type="submit"
                   disabled={savingEvent}
-                  className="min-h-[40px] rounded-lg bg-rose-800 px-5 text-sm font-semibold text-white hover:bg-rose-900 disabled:opacity-50"
+                  className="min-h-[44px] flex-1 rounded-lg bg-rose-800 px-5 text-sm font-semibold text-white hover:bg-rose-900 disabled:opacity-50 sm:min-h-[40px] sm:flex-initial"
                 >
                   {savingEvent ? t.profile.saving : t.projects.saveEvent}
                 </button>
@@ -2547,19 +2554,20 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
 
       {/* MODAL 3: DIRECT PROJECT PHOTO UPLOAD */}
       {uploadPhotoProject && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-6">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div>
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-0 backdrop-blur-xs sm:items-center sm:p-4">
+          <div className="max-h-[90dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-3xl border border-slate-200 bg-white p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-xl sm:p-6">
+            <div className="mx-auto mb-2.5 h-1 w-10 rounded-full bg-slate-300 sm:hidden" />
+            <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div className="min-w-0">
                 <h3 className="text-base font-semibold text-slate-900">
                   {t.projects.photoModalTitle}
                 </h3>
-                <p className="mt-0.5 text-xs text-slate-500">{uploadPhotoProject.title}</p>
+                <p className="mt-0.5 truncate text-xs text-slate-500">{uploadPhotoProject.title}</p>
               </div>
               <button
                 type="button"
                 onClick={() => setUploadPhotoProject(null)}
-                className="flex min-h-[38px] min-w-[38px] items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"
+                className="flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -2593,21 +2601,21 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                   value={photoCaption}
                   onChange={(e) => setPhotoCaption(e.target.value)}
                   placeholder={t.projects.captionPlaceholder}
-                  className="min-h-[40px] w-full rounded-lg border border-slate-300 px-3 text-sm"
+                  className="min-h-[44px] w-full rounded-lg border border-slate-300 px-3 text-sm sm:min-h-[40px]"
                 />
               </div>
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex items-center justify-end gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setUploadPhotoProject(null)}
-                  className="min-h-[40px] rounded-lg border border-slate-300 px-4 text-sm font-medium text-slate-700"
+                  className="min-h-[44px] flex-1 rounded-lg border border-slate-300 px-4 text-sm font-medium text-slate-700 sm:min-h-[40px] sm:flex-initial"
                 >
                   {t.common.cancel}
                 </button>
                 <button
                   type="submit"
                   disabled={uploadingPhoto || !photoFile}
-                  className="min-h-[40px] rounded-lg bg-rose-800 px-5 text-sm font-semibold text-white hover:bg-rose-900 disabled:opacity-50"
+                  className="min-h-[44px] flex-1 rounded-lg bg-rose-800 px-5 text-sm font-semibold text-white hover:bg-rose-900 disabled:opacity-50 sm:min-h-[40px] sm:flex-initial"
                 >
                   {uploadingPhoto ? t.projects.uploading : t.projects.uploadNow}
                 </button>

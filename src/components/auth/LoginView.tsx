@@ -93,49 +93,56 @@ export const LoginView: React.FC<LoginViewProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3.5 sm:px-6">
+    <div className="min-h-[100dvh] bg-slate-50 text-slate-900">
+      <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur-sm">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 py-3 sm:gap-4 sm:px-6 sm:py-3.5">
           <span className="font-display text-base font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0">
             {t.appName}
           </span>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3">
             <div
               role="group"
               aria-label="Language"
-              className="flex items-center rounded-lg bg-slate-100 p-1"
+              className="flex items-center rounded-lg bg-slate-100 p-0.5 sm:p-1"
             >
               {(['en', 'ta', 'si'] as LanguageCode[]).map((code) => (
                 <button
                   key={code}
                   type="button"
                   onClick={() => onLanguageChange(code)}
-                  className={`min-h-[36px] rounded-md px-2.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  className={`min-h-[34px] rounded-md px-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 sm:min-h-[36px] sm:px-2.5 ${
                     language === code
                       ? 'bg-white text-slate-900 shadow-sm'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  {code === 'en' ? 'English' : code === 'ta' ? 'தமிழ்' : 'සිංහල'}
+                  <span className="sm:hidden">
+                    {code === 'en' ? 'EN' : code === 'ta' ? 'தமிழ்' : 'සිං'}
+                  </span>
+                  <span className="hidden sm:inline">
+                    {code === 'en' ? 'English' : code === 'ta' ? 'தமிழ்' : 'සිංහල'}
+                  </span>
                 </button>
               ))}
             </div>
-            <PWAInstallButton compact />
+            <div className="hidden sm:block">
+              <PWAInstallButton compact />
+            </div>
           </div>
         </div>
       </header>
 
-      <main className="mx-auto grid max-w-6xl grid-cols-1 gap-8 px-4 py-8 sm:px-6 lg:grid-cols-12 lg:py-12">
+      <main className="mx-auto grid max-w-6xl grid-cols-1 gap-5 px-3 py-5 sm:gap-8 sm:px-6 sm:py-8 lg:grid-cols-12 lg:py-12">
         {/* Left: Simple Phone Number + Password Sign-In */}
         <section className="lg:col-span-5">
-          <div className="rounded-xl border border-slate-200 bg-white p-6 sm:p-8">
-            <div className="mb-6">
+          <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-8">
+            <div className="mb-5 sm:mb-6">
               <p className="text-xs font-medium text-rose-800">{t.appSubtitle}</p>
-              <h1 className="mt-1.5 text-2xl font-bold tracking-tight text-slate-900">
+              <h1 className="mt-1.5 text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
                 {t.signIn}
               </h1>
-              <p className="mt-2 text-sm leading-relaxed text-slate-600">{t.noPublicReg}</p>
+              <p className="mt-1.5 text-sm leading-relaxed text-slate-600 sm:mt-2">{t.noPublicReg}</p>
             </div>
 
             {error && (
@@ -229,7 +236,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
 
         {/* Right: Clearly Labelled Development Demo Directory */}
         <section className="lg:col-span-7">
-          <div className="rounded-xl border border-slate-200 bg-white p-6 sm:p-8">
+          <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-8">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-4">
               <div>
                 <h2 className="text-lg font-semibold text-slate-900">{t.demoAccountsTitle}</h2>

@@ -448,48 +448,51 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/60 p-0 backdrop-blur-xs sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label={t.title}
     >
-      <div className="flex max-h-[88vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+      <div className="flex max-h-[92dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-3xl border border-slate-200 bg-white shadow-2xl sm:max-h-[88vh] sm:rounded-2xl">
         {/* Header */}
-        <div className="flex items-center justify-between gap-3 border-b border-slate-200 bg-slate-900 px-5 py-4 text-white">
-          <div className="flex items-center gap-3 min-w-0">
-            <div
-              className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
-                status === 'speaking'
-                  ? 'bg-emerald-500 text-white'
-                  : status === 'listening' && !muted
-                  ? 'bg-rose-600 text-white'
-                  : 'bg-slate-700 text-slate-300'
-              }`}
+        <div className="border-b border-slate-200 bg-slate-900 px-4 pb-3.5 pt-2.5 text-white sm:px-5 sm:py-4">
+          <div className="mx-auto mb-2.5 h-1 w-10 rounded-full bg-slate-600 sm:hidden" />
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-3">
+              <div
+                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+                  status === 'speaking'
+                    ? 'bg-emerald-500 text-white'
+                    : status === 'listening' && !muted
+                    ? 'bg-rose-600 text-white'
+                    : 'bg-slate-700 text-slate-300'
+                }`}
+              >
+                {status === 'speaking' ? (
+                  <Volume2 className="h-5 w-5" />
+                ) : (
+                  <AudioLines className="h-5 w-5" />
+                )}
+              </div>
+              <div className="min-w-0">
+                <h2 className="truncate text-sm font-semibold">{t.title}</h2>
+                <p className="truncate text-xs text-slate-300">{scopeLabel}</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleEndAndClose}
+              aria-label="Close"
+              className="flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-lg text-slate-300 hover:bg-slate-800 hover:text-white"
             >
-              {status === 'speaking' ? (
-                <Volume2 className="h-5 w-5 animate-pulse" />
-              ) : (
-                <AudioLines className="h-5 w-5" />
-              )}
-            </div>
-            <div className="min-w-0">
-              <h2 className="truncate text-sm font-semibold">{t.title}</h2>
-              <p className="truncate text-xs text-slate-300">{scopeLabel}</p>
-            </div>
+              <X className="h-5 w-5" />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={handleEndAndClose}
-            aria-label="Close"
-            className="rounded-lg p-1.5 text-slate-300 hover:bg-slate-800 hover:text-white"
-          >
-            <X className="h-5 w-5" />
-          </button>
         </div>
 
         {/* Live Status Banner */}
         <div
-          className={`flex items-center justify-between gap-3 border-b px-5 py-3 text-xs font-medium ${
+          className={`flex items-center justify-between gap-3 border-b px-4 py-2.5 text-xs font-medium sm:px-5 sm:py-3 ${
             status === 'speaking'
               ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
               : status === 'listening' && !muted
@@ -499,24 +502,24 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
               : 'border-slate-200 bg-slate-50 text-slate-700'
           }`}
         >
-          <div className="flex items-center gap-2 min-w-0">
+          <div className="flex min-w-0 items-center gap-2">
             <span
               className={`h-2.5 w-2.5 shrink-0 rounded-full ${
                 status === 'speaking'
-                  ? 'bg-emerald-600 animate-ping'
+                  ? 'bg-emerald-600'
                   : status === 'listening' && !muted
-                  ? 'bg-rose-600 animate-pulse'
+                  ? 'bg-rose-600'
                   : status === 'connecting'
-                  ? 'bg-amber-500 animate-pulse'
+                  ? 'bg-amber-500'
                   : 'bg-slate-400'
               }`}
             />
-            <span className="truncate">{errorMsg || statusText}</span>
+            <span className="line-clamp-2 sm:truncate">{errorMsg || statusText}</span>
           </div>
         </div>
 
         {/* Live Transcript Feed */}
-        <div className="flex-1 space-y-3 overflow-y-auto px-5 py-4" style={{ minHeight: '240px' }}>
+        <div className="flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5" style={{ minHeight: '220px' }}>
           {entries.length === 0 ? (
             <div className="flex h-full min-h-[180px] flex-col items-center justify-center text-center text-sm text-slate-500">
               <AudioLines className="mb-2 h-8 w-8 text-slate-300" />
@@ -529,7 +532,7 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
                 className={`flex ${entry.sender === 'USER' ? 'justify-end' : 'justify-start'}`}
               >
                 <div
-                  className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed ${
+                  className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed sm:max-w-[85%] ${
                     entry.sender === 'USER'
                       ? 'bg-rose-800 text-white'
                       : 'border border-slate-200 bg-slate-50 text-slate-900'
@@ -551,36 +554,34 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
         </div>
 
         {/* Controls Footer */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-5 py-3.5">
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              disabled={status !== 'listening' && status !== 'speaking'}
-              onClick={() => setMuted((m) => !m)}
-              className={`inline-flex min-h-[42px] items-center gap-1.5 rounded-lg border px-3.5 text-xs font-semibold transition-colors disabled:opacity-50 ${
-                muted
-                  ? 'border-amber-400 bg-amber-100 text-amber-950'
-                  : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-100'
-              }`}
-            >
-              {muted ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-              <span>{muted ? t.unmute : t.mute}</span>
-            </button>
-          </div>
+        <div className="flex items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-4 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:px-5 sm:py-3.5">
+          <button
+            type="button"
+            disabled={status !== 'listening' && status !== 'speaking'}
+            onClick={() => setMuted((m) => !m)}
+            className={`inline-flex min-h-[46px] flex-1 items-center justify-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold transition-colors disabled:opacity-50 sm:min-h-[42px] sm:flex-initial sm:rounded-lg ${
+              muted
+                ? 'border-amber-400 bg-amber-100 text-amber-950'
+                : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-100'
+            }`}
+          >
+            {muted ? <MicOff className="h-4 w-4 shrink-0" /> : <Mic className="h-4 w-4 shrink-0" />}
+            <span className="truncate">{muted ? t.unmute : t.mute}</span>
+          </button>
 
           <button
             type="button"
             onClick={entries.length > 0 && onSendTranscriptToChat ? handleFinishAndApply : handleEndAndClose}
-            className="inline-flex min-h-[42px] items-center gap-1.5 rounded-lg bg-rose-800 px-4 text-xs font-semibold text-white hover:bg-rose-900"
+            className="inline-flex min-h-[46px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-rose-800 px-4 text-xs font-semibold text-white hover:bg-rose-900 sm:min-h-[42px] sm:flex-initial sm:rounded-lg"
           >
             {entries.length > 0 && onSendTranscriptToChat ? (
               <>
-                <Send className="h-3.5 w-3.5" />
-                <span>{t.endCall}</span>
+                <Send className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">{t.endCall}</span>
               </>
             ) : (
               <>
-                <PhoneOff className="h-4 w-4" />
+                <PhoneOff className="h-4 w-4 shrink-0" />
                 <span>{language === 'ta' ? 'மூடு' : language === 'si' ? 'වසන්න' : 'Close'}</span>
               </>
             )}

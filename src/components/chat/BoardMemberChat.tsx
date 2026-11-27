@@ -54,6 +54,7 @@ interface BoardMemberChatProps {
 }
 
 type SidePanelTab = 'documents' | 'projects' | 'draft';
+type MobilePane = 'chat' | SidePanelTab;
 
 export const BoardMemberChat: React.FC<BoardMemberChatProps> = ({
   user,
@@ -133,8 +134,16 @@ export const BoardMemberChat: React.FC<BoardMemberChatProps> = ({
   const [geminiVoiceEnabled, setGeminiVoiceEnabled] = useState(false);
   const [liveVoiceOpen, setLiveVoiceOpen] = useState(false);
 
-  // Side panel state
+  // Side panel & mobile pane state
   const [sideTab, setSideTab] = useState<SidePanelTab>('documents');
+  const [mobilePane, setMobilePane] = useState<MobilePane>('chat');
+
+  const selectMobilePane = useCallback((pane: MobilePane) => {
+    setMobilePane(pane);
+    if (pane !== 'chat') {
+      setSideTab(pane);
+    }
+  }, []);
 
   // Document request drawer inside chat
   const [showDocPanel, setShowDocPanel] = useState(false);
@@ -810,6 +819,7 @@ export const BoardMemberChat: React.FC<BoardMemberChatProps> = ({
       ) {
         setDuplicateMatches(err.data.duplicates as PotentialDuplicateDTO[]);
         setSideTab('draft');
+        setMobilePane('draft');
       } else {
         setError(err instanceof Error ? err.message : 'Could not confirm submission.');
       }
@@ -856,35 +866,111 @@ export const BoardMemberChat: React.FC<BoardMemberChatProps> = ({
 
   return (
     <>
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+      {/* Mobile Pane Switcher (keeps Chat full-height without scrolling past composer to reach Draft/Docs/Projects) */}
+      <div className="mb-2 lg:hidden">
+        <div
+          className={`grid gap-1 rounded-xl bg-slate-200/75 p-1 ${
+            canSubmitNewProposal ? 'grid-cols-4' : 'grid-cols-3'
+          }`}
+          role="tablist"
+          aria-label="Workspace Views"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mobilePane === 'chat'}
+            onClick={() => selectMobilePane('chat')}
+            className={`min-h-[38px] truncate rounded-lg px-2 text-xs font-semibold transition-colors ${
+              mobilePane === 'chat'
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-600'
+            }`}
+          >
+            {language === 'ta' ? 'உரையாடல்' : language === 'si' ? 'කතාබහ' : 'Chat'}
+          </button>
+          {canSubmitNewProposal && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mobilePane === 'draft'}
+              onClick={() => selectMobilePane('draft')}
+              className={`min-h-[38px] truncate rounded-lg px-2 text-xs font-semibold transition-colors ${
+                mobilePane === 'draft'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : readyForConfirmation || canConfirmManually
+                  ? 'text-rose-800'
+                  : 'text-slate-600'
+              }`}
+            >
+              {t.chat.tabDraft}
+              {draftEntries.length > 0 ? ` (${draftEntries.length})` : ''}
+            </button>
+          )}
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mobilePane === 'documents'}
+            onClick={() => selectMobilePane('documents')}
+            className={`min-h-[38px] truncate rounded-lg px-2 text-xs font-semibold transition-colors ${
+              mobilePane === 'documents'
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-600'
+            }`}
+          >
+            {t.chat.tabDocuments} ({documents.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mobilePane === 'projects'}
+            onClick={() => selectMobilePane('projects')}
+            className={`min-h-[38px] truncate rounded-lg px-2 text-xs font-semibold transition-colors ${
+              mobilePane === 'projects'
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-600'
+            }`}
+          >
+            {t.chat.tabProjects} ({projects.length})
+          </button>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:gap-6">
         {/* Main Universal Chat Workspace */}
-        <section className="flex flex-col rounded-xl border border-slate-200 bg-white lg:col-span-8">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3.5 sm:px-6">
+        <section
+          className={`${
+            mobilePane === 'chat' ? 'flex' : 'hidden lg:flex'
+          } h-[calc(100dvh-176px)] min-h-[420px] flex-col overflow-hidden rounded-xl border border-slate-200 bg-white sm:h-[calc(100dvh-204px)] lg:col-span-8 lg:h-auto`}
+        >
+          <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-3 py-2.5 sm:px-6 sm:py-3.5">
             <div className="min-w-0">
-              <h1 className="text-base font-semibold text-slate-900">{t.chat.heading}</h1>
-              <p className="mt-0.5 truncate text-xs text-slate-500">
+              <h1 className="truncate text-sm font-semibold text-slate-900 sm:text-base">
+                {t.chat.heading}
+              </h1>
+              <p className="mt-0.5 truncate text-[11px] text-slate-500 sm:text-xs">
                 {primaryRoleLabel} · {scopeLabel}
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
               <button
                 type="button"
                 onClick={() => setShowDocPanel((v) => !v)}
-                className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                className={`inline-flex min-h-[38px] items-center gap-1 rounded-lg border px-2.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 sm:min-h-[40px] sm:gap-1.5 sm:px-3 ${
                   showDocPanel
                     ? 'border-rose-700 bg-rose-800 text-white'
                     : 'border-rose-200 bg-rose-50 text-rose-900 hover:bg-rose-100'
                 }`}
               >
-                <FileText className="h-4 w-4" />
-                <span>{t.chat.requestDocButton}</span>
-                {showDocPanel ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                <FileText className="h-4 w-4 shrink-0" />
+                <span className="max-w-[96px] truncate sm:max-w-none">{t.chat.requestDocButton}</span>
+                {showDocPanel ? <ChevronUp className="h-3.5 w-3.5 shrink-0" /> : <ChevronDown className="h-3.5 w-3.5 shrink-0" />}
               </button>
 
               <button
                 type="button"
                 onClick={handleToggleAutoRead}
-                className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                aria-label={speakingMessageId ? 'Stop Reading' : t.chat.readAloud}
+                className={`inline-flex min-h-[38px] min-w-[38px] items-center justify-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 sm:min-h-[40px] sm:px-3 ${
                   ttsEnabled || speakingMessageId
                     ? 'border-rose-300 bg-rose-50 text-rose-900'
                     : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
@@ -1036,10 +1122,7 @@ export const BoardMemberChat: React.FC<BoardMemberChatProps> = ({
           )}
 
           {/* Message Thread */}
-          <div
-            className="flex-1 space-y-4 overflow-y-auto px-4 py-5 sm:px-6"
-            style={{ maxHeight: '56vh', minHeight: '320px' }}
-          >
+          <div className="flex-1 space-y-3.5 overflow-y-auto overscroll-contain px-3 py-4 sm:space-y-4 sm:px-6 sm:py-5 lg:max-h-[56vh] lg:min-h-[320px]">
             {active?.messages.map((msg) => {
               const isUser = msg.sender === 'USER';
               const inlineDoc = msg.extractedDelta?.generatedDocument;
@@ -1269,16 +1352,39 @@ export const BoardMemberChat: React.FC<BoardMemberChatProps> = ({
             </div>
           )}
 
-          {/* Quick Suggested Prompts */}
+          {/* Mobile Thumb-Zone Ready-to-Review Draft Banner */}
+          {canSubmitNewProposal && (readyForConfirmation || canConfirmManually) && (
+            <div className="flex items-center justify-between gap-2 border-t border-emerald-200 bg-emerald-50 px-3 py-2 lg:hidden">
+              <div className="min-w-0 text-xs font-medium text-emerald-950">
+                <span className="truncate block">
+                  {language === 'ta'
+                    ? 'திட்ட வரைவு சமர்ப்பிக்கத் தயார்'
+                    : language === 'si'
+                    ? 'යෝජනා කෙටුම්පත ඉදිරිපත් කිරීමට සූදානම්'
+                    : 'Proposal draft ready to review'}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => selectMobilePane('draft')}
+                className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg bg-slate-900 px-3 text-xs font-semibold text-white"
+              >
+                <span>{t.chat.tabDraft}</span>
+                <ArrowUpRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+
+          {/* Quick Suggested Prompts (horizontal scroll strip on mobile, wrapped on sm+) */}
           {suggestedReplies.length > 0 && (
-            <div className="flex flex-wrap gap-2 border-t border-slate-100 px-4 py-2.5 sm:px-6">
+            <div className="no-scrollbar flex flex-nowrap gap-1.5 overflow-x-auto border-t border-slate-100 px-3 py-2 sm:flex-wrap sm:gap-2 sm:px-6 sm:py-2.5">
               {suggestedReplies.map((reply) => (
                 <button
                   key={reply}
                   type="button"
                   disabled={sending}
                   onClick={() => handleSend(reply)}
-                  className="min-h-[38px] rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-left text-xs font-medium text-slate-700 transition-colors hover:border-rose-300 hover:bg-rose-50 hover:text-rose-900"
+                  className="min-h-[36px] max-w-[260px] shrink-0 truncate rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-left text-xs font-medium text-slate-700 transition-colors hover:border-rose-300 hover:bg-rose-50 hover:text-rose-900 sm:min-h-[38px] sm:max-w-none sm:whitespace-normal"
                 >
                   {reply}
                 </button>
@@ -1292,7 +1398,7 @@ export const BoardMemberChat: React.FC<BoardMemberChatProps> = ({
               e.preventDefault();
               handleSend();
             }}
-            className="flex items-center gap-2 border-t border-slate-200 p-3 sm:px-6 sm:py-4"
+            className="flex items-center gap-1.5 border-t border-slate-200 p-2.5 sm:gap-2 sm:px-6 sm:py-4"
           >
             <button
               type="button"
@@ -1300,7 +1406,7 @@ export const BoardMemberChat: React.FC<BoardMemberChatProps> = ({
               disabled={transcribingVoice || sending}
               aria-label={listening ? 'Stop recording' : t.chat.voice}
               title={listening ? 'Tap to stop recording and send' : t.chat.voice}
-              className={`flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-lg border px-2.5 transition-colors disabled:opacity-50 ${
+              className={`flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1 rounded-lg border px-2 transition-colors disabled:opacity-50 sm:px-2.5 ${
                 listening
                   ? 'border-rose-600 bg-rose-800 text-white'
                   : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'
@@ -1335,7 +1441,7 @@ export const BoardMemberChat: React.FC<BoardMemberChatProps> = ({
                   ? 'සජීවී හඬ සංවාදයෙන් ව්‍යාපෘති විස්තර කියන්න'
                   : 'Speak naturally in real time to fill project details'
               }
-              className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-slate-300 bg-white text-emerald-700 transition-colors hover:border-emerald-300 hover:bg-emerald-50 disabled:opacity-50"
+              className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg border border-slate-300 bg-white text-emerald-700 transition-colors hover:border-emerald-300 hover:bg-emerald-50 disabled:opacity-50"
             >
               <AudioLines className="h-5 w-5" />
             </button>
@@ -1345,7 +1451,7 @@ export const BoardMemberChat: React.FC<BoardMemberChatProps> = ({
               onClick={handleShareLocation}
               aria-label={t.chat.shareLocation}
               title={t.chat.shareLocation}
-              className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-600 transition-colors hover:bg-slate-50"
+              className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-600 transition-colors hover:bg-slate-50"
             >
               <MapPin className="h-5 w-5" />
             </button>
@@ -1361,27 +1467,31 @@ export const BoardMemberChat: React.FC<BoardMemberChatProps> = ({
                   ? 'Recording... tap mic to send'
                   : t.chat.placeholder
               }
-              className="min-h-[44px] flex-1 rounded-lg border border-slate-300 bg-white px-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-rose-700 focus:outline-none focus:ring-2 focus:ring-rose-700/20"
+              className="min-h-[44px] min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-rose-700 focus:outline-none focus:ring-2 focus:ring-rose-700/20 sm:px-3.5"
             />
 
             <button
               type="submit"
               disabled={sending || transcribingVoice || !input.trim()}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-rose-800 px-4 text-sm font-medium text-white transition-colors hover:bg-rose-900 disabled:opacity-50 whitespace-nowrap shrink-0"
+              className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-lg bg-rose-800 px-3 text-sm font-medium text-white transition-colors hover:bg-rose-900 disabled:opacity-50 whitespace-nowrap sm:px-4"
             >
               <Send className="h-4 w-4" />
               <span className="hidden sm:inline">{t.chat.send}</span>
             </button>
           </form>
 
-          <div className="border-t border-slate-100 px-4 py-2 text-[11px] text-slate-500 sm:px-6">
+          <div className="border-t border-slate-100 px-3 py-1.5 text-[10px] text-slate-500 sm:px-6 sm:py-2 sm:text-[11px]">
             {t.chat.aiNotice}
           </div>
         </section>
 
         {/* Right Companion Panel: Generated Documents, Projects in Scope, and Proposal Draft */}
-        <aside className="flex flex-col rounded-xl border border-slate-200 bg-white lg:col-span-4">
-          <div className="border-b border-slate-200 p-3">
+        <aside
+          className={`${
+            mobilePane !== 'chat' ? 'flex' : 'hidden lg:flex'
+          } flex-col rounded-xl border border-slate-200 bg-white lg:col-span-4`}
+        >
+          <div className="hidden border-b border-slate-200 p-3 lg:block">
             <div
               className={`grid gap-1 rounded-lg bg-slate-100 p-1 ${
                 canSubmitNewProposal ? 'grid-cols-3' : 'grid-cols-2'
@@ -1425,7 +1535,7 @@ export const BoardMemberChat: React.FC<BoardMemberChatProps> = ({
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-4" style={{ maxHeight: '64vh' }}>
+          <div className="flex-1 overflow-y-auto overscroll-contain p-3.5 sm:p-4 lg:max-h-[64vh]">
             {/* TAB 1: GENERATED DOCUMENTS */}
             {sideTab === 'documents' && (
               <div className="space-y-3">
@@ -1553,8 +1663,11 @@ export const BoardMemberChat: React.FC<BoardMemberChatProps> = ({
                             <button
                               type="button"
                               disabled={sending}
-                              onClick={() => handleSend(askPrompt)}
-                              className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-800 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-900"
+                              onClick={() => {
+                                setMobilePane('chat');
+                                void handleSend(askPrompt);
+                              }}
+                              className="inline-flex min-h-[38px] items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-800 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-900"
                             >
                               <MessageSquare className="h-3.5 w-3.5" />
                               {t.chat.askAboutProject}
@@ -1565,8 +1678,9 @@ export const BoardMemberChat: React.FC<BoardMemberChatProps> = ({
                                 setDocProjectId(p.id);
                                 setDocTemplate('DEVELOPMENT_PROPOSAL');
                                 setShowDocPanel(true);
+                                setMobilePane('chat');
                               }}
-                              className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                              className="inline-flex min-h-[38px] items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
                             >
                               <FolderKanban className="h-3.5 w-3.5" />
                               {t.chat.tabDocuments}
