@@ -295,6 +295,15 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
               <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-700" />
               {downloadingFormat === 'XLSX' ? 'XLSX...' : 'XLSX'}
             </button>
+            <button
+              type="button"
+              disabled={downloadingFormat !== null}
+              onClick={() => handleDownload('CSV')}
+              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 text-xs font-semibold text-slate-800 hover:bg-slate-100 disabled:opacity-50"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5 text-slate-700" />
+              {downloadingFormat === 'CSV' ? 'CSV...' : 'CSV'}
+            </button>
           </div>
         </div>
       </div>

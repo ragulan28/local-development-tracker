@@ -25,7 +25,11 @@ import {
 import { ActiveRoleAssignment } from '../../lib/permissions/policy.ts';
 import { LanguageCode } from '../../lib/validation/schemas.ts';
 import { recordAuditLog } from '../audit/audit.service.ts';
-import { listScopedProjects } from '../projects/projects.service.ts';
+import {
+  applyProjectFilters,
+  listScopedProjects,
+  ProjectFilterCriteria,
+} from '../projects/projects.service.ts';
 
 export const DOCUMENT_TEMPLATE_LABELS: Record<
   DocumentTemplateKey,
@@ -94,6 +98,7 @@ function collectMissingFields(
     return Array.from(missing);
   }
   for (const p of selectedProjects) {
+    if (!p.gsDivision) missing.add(`GS Division missing for "${p.title}"`);
     if (!p.affectedHouseholds) missing.add(`Affected household count missing for "${p.title}"`);
     if (!p.beneficiaries) missing.add(`Beneficiary description missing for "${p.title}"`);
     if (!p.latestCostEstimate) {
@@ -113,6 +118,17 @@ function collectMissingFields(
   return Array.from(missing).slice(0, 12);
 }
 
+function pickLocalizedUnit(
+  en: string | null | undefined,
+  ta: string | null | undefined,
+  si: string | null | undefined,
+  language: LanguageCode
+): string {
+  if (language === 'ta') return ta || en || 'Not specified';
+  if (language === 'si') return si || en || 'Not specified';
+  return en || 'Not specified';
+}
+
 /**
  * Template-first document generator:
  * 1. Enforces strict server-side authorization via listScopedProjects.
@@ -128,11 +144,16 @@ export async function generateStructuredDocument(params: {
   format: DocumentFormat;
   language: LanguageCode;
   projectId?: string | null;
+  filters?: ProjectFilterCriteria | null;
   recipientAuthority?: string | null;
   customInstructions?: string | null;
   ipAddress: string | null;
 }) {
-  const scopedProjects = await listScopedProjects(params.actorAssignments);
+  const scopedProjects = await listScopedProjects(
+    params.actorAssignments,
+    undefined,
+    params.language
+  );
   let selectedProjects = scopedProjects;
 
   if (params.projectId) {
@@ -144,9 +165,21 @@ export async function generateStructuredDocument(params: {
       );
     }
     selectedProjects = [matched];
-  } else if (params.templateKey === 'VERIFIED_PROJECTS_REPORT') {
-    selectedProjects = scopedProjects.filter((p) => p.status === 'VERIFIED');
+  } else {
+    if (params.templateKey === 'VERIFIED_PROJECTS_REPORT') {
+      selectedProjects = scopedProjects.filter((p) => p.status === 'VERIFIED');
+    }
+    if (params.filters) {
+      selectedProjects = applyProjectFilters(selectedProjects, params.filters);
+    }
   }
+
+  const activeFilterSummary = params.filters
+    ? Object.entries(params.filters)
+        .filter(([, v]) => v !== null && v !== undefined && v !== '' && v !== 'ALL' && v !== false)
+        .map(([k, v]) => `${k}=${String(v)}`)
+        .join(', ')
+    : '';
 
   const scopeLabel = getScopeLabel(params.actorAssignments);
   const missingFields = collectMissingFields(selectedProjects);
@@ -154,13 +187,19 @@ export async function generateStructuredDocument(params: {
   const structuredFacts = {
     preparedBy: params.actorName,
     geographicScope: scopeLabel,
+    appliedFilters: activeFilterSummary || 'None',
     generatedDate: new Date().toISOString().slice(0, 10),
     projectCount: selectedProjects.length,
     projects: selectedProjects.slice(0, 15).map((p) => ({
       title: p.title,
-      vaddara: p.vaddaraNameEn,
+      vaddaram: p.vaddaraNameEn,
+      gsDivision: p.gsDivision ?? 'Not specified',
+      dsDivision: p.dsDivisionNameEn ?? 'Not specified',
+      district: p.districtNameEn ?? 'Not specified',
+      province: p.provinceNameEn ?? 'Not specified',
       category: p.category,
       location: p.locationDescription,
+      landmark: p.landmark ?? null,
       status: p.status,
       existingProblem: p.existingProblem,
       proposedSolution: p.proposedSolution,
@@ -225,9 +264,36 @@ export async function generateStructuredDocument(params: {
                   }`
                 : 'Awaiting Vaddara President formal decision';
 
+            const vaddaramName = pickLocalizedUnit(
+              p.vaddaraNameEn,
+              p.vaddaraNameTa,
+              p.vaddaraNameSi,
+              params.language
+            );
+            const dsDivisionName = pickLocalizedUnit(
+              p.dsDivisionNameEn,
+              p.dsDivisionNameTa,
+              p.dsDivisionNameSi,
+              params.language
+            );
+            const districtName = pickLocalizedUnit(
+              p.districtNameEn,
+              p.districtNameTa,
+              p.districtNameSi,
+              params.language
+            );
+            const provinceName = pickLocalizedUnit(
+              p.provinceNameEn,
+              p.provinceNameTa,
+              p.provinceNameSi,
+              params.language
+            );
+            const gsDivisionText = p.gsDivision || 'Not specified';
+
             return [
               `${idx + 1}. ${p.title}`,
-              `   Vaddara & Location: ${p.vaddaraNameEn} — ${p.locationDescription}`,
+              `   Street / Location: ${p.locationDescription}${p.landmark ? ` (Landmark: ${p.landmark})` : ''}`,
+              `   Address Hierarchy: Vaddaram: ${vaddaramName} | GS Division: ${gsDivisionText} | DS Division: ${dsDivisionName} | District: ${districtName} | Province: ${provinceName}`,
               `   Category / Status: ${p.category.replace(/_/g, ' ')} | Status: ${p.status}`,
               `   Community Priority: ${
                 p.latestPriority?.communityPriority ?? 'Not assessed'
@@ -239,6 +305,17 @@ export async function generateStructuredDocument(params: {
               `   Proposed Solution: ${p.proposedSolution}`,
               `   Cost Estimate: ${costLine}`,
               `   Verification Status: ${verifLine}`,
+              `   Lifecycle & Monitoring: Field Visits: ${
+                p.fieldEvents.filter((e) => e.eventType === 'FIELD_VISIT').length
+              } | Maintenance: ${
+                p.fieldEvents.filter((e) => e.eventType === 'MAINTENANCE').length
+              } | Damage Reports: ${
+                p.fieldEvents.filter((e) => e.eventType === 'DAMAGE_REPORT').length
+              } | Open Doubts: ${
+                p.doubts.filter((d) => d.status === 'OPEN').length
+              } | Pending Change Approvals: ${
+                p.changeRequests.filter((c) => c.status === 'PENDING').length
+              } | Photos: ${p.attachments.length}`,
             ].join('\n');
           })
           .join('\n\n');
@@ -248,6 +325,7 @@ export async function generateStructuredDocument(params: {
     `Document Type: ${templateTitle}`,
     `Date: ${dateStr}`,
     `Geographic Scope: ${scopeLabel}`,
+    activeFilterSummary ? `Applied Filters: ${activeFilterSummary}` : null,
     `Prepared By: ${params.actorName}`,
     params.recipientAuthority ? `Recipient Authority: ${params.recipientAuthority}` : null,
     ``,
@@ -397,6 +475,7 @@ export async function exportDocumentBinary(params: {
   actorAssignments: ActiveRoleAssignment[];
   documentId: string;
   requestedFormat?: DocumentFormat;
+  filters?: ProjectFilterCriteria | null;
 }): Promise<{ buffer: Buffer; mimeType: string; fileName: string }> {
   const [doc] = await db
     .select()
@@ -410,6 +489,91 @@ export async function exportDocumentBinary(params: {
 
   const format = (params.requestedFormat || doc.format || 'PDF') as DocumentFormat;
   const baseName = `${sanitizeFilename(doc.title)}_v${doc.version}`;
+
+  if (format === 'CSV') {
+    const scopedProjects = await listScopedProjects(
+      params.actorAssignments,
+      params.filters ?? undefined,
+      (doc.language as LanguageCode) || 'en'
+    );
+    const exportProjects = doc.projectId
+      ? scopedProjects.filter((p) => p.id === doc.projectId)
+      : doc.templateKey === 'VERIFIED_PROJECTS_REPORT'
+      ? scopedProjects.filter((p) => p.status === 'VERIFIED')
+      : scopedProjects;
+
+    const csvEscape = (v: unknown) => {
+      const str = v === null || v === undefined ? '' : String(v);
+      return /[",\n\r]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
+    };
+
+    const headers = [
+      'Title',
+      'Status',
+      'Category',
+      'Street / Location',
+      'Landmark',
+      'Vaddaram',
+      'GS Division',
+      'DS Division',
+      'District',
+      'Province',
+      'Community Priority',
+      'Proposal Readiness',
+      'Affected Households',
+      'Estimate (LKR)',
+      'Estimate Classification',
+      'Field Visits',
+      'Maintenance',
+      'Damage Reports',
+      'Open Doubts',
+      'Pending Change Approvals',
+      'Photos',
+    ];
+
+    const csvLines = [
+      headers.map(csvEscape).join(','),
+      ...exportProjects.map((p) =>
+        [
+          p.title,
+          p.status,
+          p.category,
+          p.locationDescription,
+          p.landmark ?? '',
+          p.vaddaraNameEn,
+          p.gsDivision ?? '',
+          p.dsDivisionNameEn ?? '',
+          p.districtNameEn ?? '',
+          p.provinceNameEn ?? '',
+          p.latestPriority?.communityPriority ?? 'Not assessed',
+          p.latestPriority?.proposalReadiness ?? 'Pending',
+          p.affectedHouseholds ?? '',
+          p.latestCostEstimate?.amountLkr ?? '',
+          p.latestCostEstimate?.estimateType === 'OFFICIAL_GOVERNMENT'
+            ? 'Official Government Estimate'
+            : p.latestCostEstimate
+            ? 'AI Indicative Only'
+            : 'Not estimated',
+          p.fieldEvents.filter((e) => e.eventType === 'FIELD_VISIT').length,
+          p.fieldEvents.filter((e) => e.eventType === 'MAINTENANCE').length,
+          p.fieldEvents.filter((e) => e.eventType === 'DAMAGE_REPORT').length,
+          p.doubts.filter((d) => d.status === 'OPEN').length,
+          p.changeRequests.filter((c) => c.status === 'PENDING').length,
+          p.attachments.length,
+        ]
+          .map(csvEscape)
+          .join(',')
+      ),
+    ];
+
+    // UTF-8 BOM ensures Excel opens Tamil & Sinhala Unicode characters cleanly
+    const csvBuffer = Buffer.from('\uFEFF' + csvLines.join('\r\n'), 'utf8');
+    return {
+      buffer: csvBuffer,
+      mimeType: 'text/csv; charset=utf-8',
+      fileName: `${baseName}.csv`,
+    };
+  }
 
   if (format === 'DOCX') {
     const paragraphs = doc.contentSnapshot.split('\n').map((line) => {
@@ -501,7 +665,11 @@ export async function exportDocumentBinary(params: {
       { field: 'Document Narrative', value: doc.contentSnapshot },
     ]);
 
-    const scopedProjects = await listScopedProjects(params.actorAssignments);
+    const scopedProjects = await listScopedProjects(
+      params.actorAssignments,
+      params.filters ?? undefined,
+      (doc.language as LanguageCode) || 'en'
+    );
     const exportProjects = doc.projectId
       ? scopedProjects.filter((p) => p.id === doc.projectId)
       : doc.templateKey === 'VERIFIED_PROJECTS_REPORT'
@@ -511,7 +679,13 @@ export async function exportDocumentBinary(params: {
     const projSheet = workbook.addWorksheet('Projects Register');
     projSheet.columns = [
       { header: 'Title', key: 'title', width: 38 },
-      { header: 'Vaddara', key: 'vaddara', width: 24 },
+      { header: 'Street / Location', key: 'location', width: 32 },
+      { header: 'Landmark', key: 'landmark', width: 24 },
+      { header: 'Vaddaram', key: 'vaddaram', width: 24 },
+      { header: 'GS Division', key: 'gsDivision', width: 24 },
+      { header: 'DS Division', key: 'dsDivision', width: 24 },
+      { header: 'District', key: 'district', width: 20 },
+      { header: 'Province', key: 'province', width: 22 },
       { header: 'Category', key: 'category', width: 22 },
       { header: 'Status', key: 'status', width: 14 },
       { header: 'Community Priority', key: 'priority', width: 18 },
@@ -519,14 +693,25 @@ export async function exportDocumentBinary(params: {
       { header: 'Affected Households', key: 'households', width: 18 },
       { header: 'Estimate (LKR)', key: 'costLkr', width: 18 },
       { header: 'Estimate Classification', key: 'costType', width: 28 },
-      { header: 'Location', key: 'location', width: 32 },
+      { header: 'Field Visits', key: 'fieldVisits', width: 14 },
+      { header: 'Maintenance', key: 'maintenance', width: 14 },
+      { header: 'Damage Reports', key: 'damageReports', width: 16 },
+      { header: 'Open Doubts', key: 'openDoubts', width: 14 },
+      { header: 'Pending Changes', key: 'pendingChanges', width: 16 },
+      { header: 'Photos', key: 'photos', width: 12 },
     ];
     projSheet.getRow(1).font = { bold: true };
 
     for (const p of exportProjects) {
       projSheet.addRow({
         title: p.title,
-        vaddara: p.vaddaraNameEn,
+        location: p.locationDescription,
+        landmark: p.landmark ?? '',
+        vaddaram: p.vaddaraNameEn,
+        gsDivision: p.gsDivision ?? '',
+        dsDivision: p.dsDivisionNameEn ?? '',
+        district: p.districtNameEn ?? '',
+        province: p.provinceNameEn ?? '',
         category: p.category,
         status: p.status,
         priority: p.latestPriority?.communityPriority ?? 'Not assessed',
@@ -539,7 +724,12 @@ export async function exportDocumentBinary(params: {
             : p.latestCostEstimate
             ? 'AI Indicative Only (Non-Official)'
             : 'Not estimated',
-        location: p.locationDescription,
+        fieldVisits: p.fieldEvents.filter((e) => e.eventType === 'FIELD_VISIT').length,
+        maintenance: p.fieldEvents.filter((e) => e.eventType === 'MAINTENANCE').length,
+        damageReports: p.fieldEvents.filter((e) => e.eventType === 'DAMAGE_REPORT').length,
+        openDoubts: p.doubts.filter((d) => d.status === 'OPEN').length,
+        pendingChanges: p.changeRequests.filter((c) => c.status === 'PENDING').length,
+        photos: p.attachments.length,
       });
     }
 

@@ -100,6 +100,7 @@ CREATE TABLE IF NOT EXISTS projects (
   category TEXT NOT NULL,
   project_type TEXT,
   vaddara_id UUID NOT NULL REFERENCES geographic_units(id),
+  gs_division TEXT,
   location_description TEXT NOT NULL,
   landmark TEXT,
   latitude DOUBLE PRECISION,
@@ -293,6 +294,64 @@ CREATE TABLE IF NOT EXISTS login_attempts (
   attempted_at TIMESTAMP NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_login_attempts_identifier ON login_attempts (identifier, attempted_at);
+
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS gs_division TEXT;
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS completed_at TIMESTAMP;
+ALTER TABLE attachments ADD COLUMN IF NOT EXISTS field_event_id UUID;
+ALTER TABLE attachments ADD COLUMN IF NOT EXISTS caption TEXT;
+
+CREATE TABLE IF NOT EXISTS project_change_requests (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  project_id UUID NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  requested_by_user_id UUID NOT NULL REFERENCES users(id),
+  proposed_changes JSONB NOT NULL,
+  previous_snapshot JSONB NOT NULL,
+  reason TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'PENDING',
+  reviewed_by_user_id UUID REFERENCES users(id),
+  review_notes TEXT,
+  reviewed_at TIMESTAMP,
+  created_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_change_req_project ON project_change_requests (project_id);
+CREATE INDEX IF NOT EXISTS idx_change_req_status ON project_change_requests (status);
+
+CREATE TABLE IF NOT EXISTS project_doubts (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  project_id UUID NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  asked_by_user_id UUID NOT NULL REFERENCES users(id),
+  question TEXT NOT NULL,
+  answer TEXT,
+  answered_by_user_id UUID REFERENCES users(id),
+  status TEXT NOT NULL DEFAULT 'OPEN',
+  created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+  answered_at TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_project_doubts_project ON project_doubts (project_id);
+
+CREATE TABLE IF NOT EXISTS project_field_events (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  project_id UUID NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  event_type TEXT NOT NULL,
+  title TEXT NOT NULL,
+  notes TEXT NOT NULL,
+  severity TEXT,
+  status TEXT NOT NULL DEFAULT 'OPEN',
+  event_date TIMESTAMP NOT NULL DEFAULT NOW(),
+  location_note TEXT,
+  recorded_by_user_id UUID NOT NULL REFERENCES users(id),
+  created_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_field_events_project ON project_field_events (project_id);
+CREATE INDEX IF NOT EXISTS idx_field_events_type ON project_field_events (event_type);
+
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS source_language TEXT NOT NULL DEFAULT 'en';
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS translations JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE verification_decisions ADD COLUMN IF NOT EXISTS translations JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE attachments ADD COLUMN IF NOT EXISTS translations JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE project_change_requests ADD COLUMN IF NOT EXISTS translations JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE project_doubts ADD COLUMN IF NOT EXISTS translations JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE project_field_events ADD COLUMN IF NOT EXISTS translations JSONB NOT NULL DEFAULT '{}'::jsonb;
 `;
 
 let initializedPromise: Promise<void> | null = null;

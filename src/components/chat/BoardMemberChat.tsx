@@ -851,8 +851,8 @@ export const BoardMemberChat: React.FC<BoardMemberChatProps> = ({
                   <label className="mb-1 block text-xs font-medium text-slate-700">
                     {t.chat.formatLabel}
                   </label>
-                  <div className="grid grid-cols-3 gap-1 rounded-lg border border-slate-300 bg-white p-1">
-                    {(['PDF', 'DOCX', 'XLSX'] as DocumentFormat[]).map((fmt) => (
+                  <div className="grid grid-cols-4 gap-1 rounded-lg border border-slate-300 bg-white p-1">
+                    {(['PDF', 'DOCX', 'XLSX', 'CSV'] as DocumentFormat[]).map((fmt) => (
                       <button
                         key={fmt}
                         type="button"
@@ -1291,6 +1291,15 @@ export const BoardMemberChat: React.FC<BoardMemberChatProps> = ({
                             <FileSpreadsheet className="h-3 w-3" />
                             XLSX
                           </button>
+                          <button
+                            type="button"
+                            disabled={downloadingKey !== null}
+                            onClick={() => handleDownloadDoc(doc.id, 'CSV', doc.version)}
+                            className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 text-[11px] font-semibold text-slate-700 hover:border-slate-400 hover:text-slate-900"
+                          >
+                            <FileSpreadsheet className="h-3 w-3" />
+                            CSV
+                          </button>
                         </div>
                       </div>
                     ))}
@@ -1308,48 +1317,61 @@ export const BoardMemberChat: React.FC<BoardMemberChatProps> = ({
                   </div>
                 ) : (
                   <div className="divide-y divide-slate-100">
-                    {projects.map((p) => (
-                      <div key={p.id} className="py-3 first:pt-0">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <div className="text-sm font-medium text-slate-900">{p.title}</div>
-                            <div className="mt-0.5 text-xs text-slate-500">
-                              {p.vaddaraNameEn} · {p.status}
-                              {p.latestPriority
-                                ? ` · ${p.latestPriority.communityPriority}`
-                                : ''}
+                    {projects.map((p) => {
+                      const addrSummary = [
+                        p.vaddaraNameEn,
+                        p.gsDivision ? `GS: ${p.gsDivision}` : null,
+                        p.dsDivisionNameEn,
+                        p.districtNameEn,
+                        p.provinceNameEn,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ');
+
+                      return (
+                        <div key={p.id} className="py-3 first:pt-0">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="text-sm font-medium text-slate-900">{p.title}</div>
+                              <div className="mt-0.5 text-xs text-slate-500">
+                                {p.status}
+                                {p.latestPriority
+                                  ? ` · ${p.latestPriority.communityPriority}`
+                                  : ''}
+                              </div>
+                              <div className="mt-0.5 text-[11px] text-slate-500">{addrSummary}</div>
                             </div>
                           </div>
+                          <div className="mt-2 flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={sending}
+                              onClick={() =>
+                                handleSend(
+                                  `Explain the current status, address details, community priority, proposal readiness, and indicative cost details for "${p.title}" in ${p.vaddaraNameEn}.`
+                                )
+                              }
+                              className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-800 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-900"
+                            >
+                              <MessageSquare className="h-3.5 w-3.5" />
+                              {t.chat.askAboutProject}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDocProjectId(p.id);
+                                setDocTemplate('DEVELOPMENT_PROPOSAL');
+                                setShowDocPanel(true);
+                              }}
+                              className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                            >
+                              <FolderKanban className="h-3.5 w-3.5" />
+                              Document
+                            </button>
+                          </div>
                         </div>
-                        <div className="mt-2 flex flex-wrap items-center gap-2">
-                          <button
-                            type="button"
-                            disabled={sending}
-                            onClick={() =>
-                              handleSend(
-                                `Explain the current status, community priority, proposal readiness, and indicative cost details for "${p.title}" in ${p.vaddaraNameEn}.`
-                              )
-                            }
-                            className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-800 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-900"
-                          >
-                            <MessageSquare className="h-3.5 w-3.5" />
-                            {t.chat.askAboutProject}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setDocProjectId(p.id);
-                              setDocTemplate('DEVELOPMENT_PROPOSAL');
-                              setShowDocPanel(true);
-                            }}
-                            className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
-                          >
-                            <FolderKanban className="h-3.5 w-3.5" />
-                            Document
-                          </button>
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -1363,18 +1385,82 @@ export const BoardMemberChat: React.FC<BoardMemberChatProps> = ({
                   Extracted only from facts you state. Empty fields remain blank until confirmed.
                 </p>
 
+                {/* Auto-linked Administrative Address Hierarchy */}
+                {active?.scopeHierarchy && (
+                  <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
+                    <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-600">
+                      {t.address.heading}
+                    </div>
+                    <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs">
+                      <div>
+                        <dt className="text-[11px] text-slate-500">{t.address.vaddaram}</dt>
+                        <dd className="font-medium text-slate-900">
+                          {active.scopeHierarchy.vaddaraNameEn || t.address.notSpecified}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-[11px] text-slate-500">{t.address.gsDivision}</dt>
+                        <dd className="font-medium text-slate-900">
+                          {active.conversation.draftPayload?.gsDivision
+                            ? String(active.conversation.draftPayload.gsDivision)
+                            : t.address.notSpecified}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-[11px] text-slate-500">{t.address.dsDivision}</dt>
+                        <dd className="font-medium text-slate-900">
+                          {active.scopeHierarchy.dsDivisionNameEn || t.address.notSpecified}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-[11px] text-slate-500">{t.address.district}</dt>
+                        <dd className="font-medium text-slate-900">
+                          {active.scopeHierarchy.districtNameEn || t.address.notSpecified}
+                        </dd>
+                      </div>
+                      <div className="col-span-2">
+                        <dt className="text-[11px] text-slate-500">{t.address.province}</dt>
+                        <dd className="font-medium text-slate-900">
+                          {active.scopeHierarchy.provinceNameEn || t.address.notSpecified}
+                        </dd>
+                      </div>
+                    </dl>
+                  </div>
+                )}
+
                 {draftEntries.length === 0 ? (
                   <div className="mt-4 rounded-lg border border-dashed border-slate-200 bg-slate-50 p-4 text-xs text-slate-500">
                     {t.chat.draftEmpty}
                   </div>
                 ) : (
                   <dl className="mt-4 divide-y divide-slate-100 text-sm">
-                    {draftEntries.map(([key, value]) => (
-                      <div key={key} className="py-2">
-                        <dt className="text-xs font-medium text-slate-500">{key}</dt>
-                        <dd className="mt-0.5 text-slate-900">{String(value)}</dd>
-                      </div>
-                    ))}
+                    {draftEntries.map(([key, value]) => {
+                      const labelMap: Record<string, string> = {
+                        title: 'Title',
+                        category: 'Category',
+                        projectType: 'Project Type',
+                        vaddaram: t.address.vaddaram,
+                        gsDivision: t.address.gsDivision,
+                        dsDivision: t.address.dsDivision,
+                        district: t.address.district,
+                        province: t.address.province,
+                        locationDescription: t.address.streetLocation,
+                        landmark: t.address.landmark,
+                        existingProblem: 'Existing Problem',
+                        proposedSolution: 'Proposed Solution',
+                        beneficiaries: 'Beneficiaries',
+                        affectedHouseholds: 'Affected Households',
+                        communityPriority: 'Community Priority',
+                      };
+                      return (
+                        <div key={key} className="py-2">
+                          <dt className="text-xs font-medium text-slate-500">
+                            {labelMap[key] || key}
+                          </dt>
+                          <dd className="mt-0.5 text-slate-900">{String(value)}</dd>
+                        </div>
+                      );
+                    })}
                   </dl>
                 )}
 

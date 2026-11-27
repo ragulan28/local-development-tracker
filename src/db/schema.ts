@@ -149,6 +149,7 @@ export const projects = pgTable(
     vaddaraId: uuid('vaddara_id')
       .notNull()
       .references(() => geographicUnits.id),
+    gsDivision: text('gs_division'),
     locationDescription: text('location_description').notNull(),
     landmark: text('landmark'),
     latitude: doublePrecision('latitude'),
@@ -161,7 +162,13 @@ export const projects = pgTable(
       .$type<Record<string, unknown>>()
       .notNull()
       .default({}),
-    status: text('status').notNull().default('SUBMITTED'), // DRAFT | SUBMITTED | VERIFIED | REJECTED | APPEALED | CONSOLIDATED
+    status: text('status').notNull().default('SUBMITTED'), // DRAFT | SUBMITTED | VERIFIED | IN_PROGRESS | COMPLETED | REJECTED | APPEALED | CONSOLIDATED
+    completedAt: timestamp('completed_at'),
+    sourceLanguage: text('source_language').notNull().default('en'),
+    translations: jsonb('translations')
+      .$type<Partial<Record<'en' | 'ta' | 'si', Record<string, string>>>>()
+      .notNull()
+      .default({}),
     submittedByUserId: uuid('submitted_by_user_id')
       .notNull()
       .references(() => users.id),
@@ -247,6 +254,10 @@ export const verificationDecisions = pgTable('verification_decisions', {
   isAlternatePresident: boolean('is_alternate_president').notNull().default(false),
   decision: text('decision').notNull(), // VERIFY | REJECT (never return-for-correction)
   reason: text('reason'), // Mandatory for REJECT
+  translations: jsonb('translations')
+    .$type<Partial<Record<'en' | 'ta' | 'si', Record<string, string>>>>()
+    .notNull()
+    .default({}),
   decidedAt: timestamp('decided_at').defaultNow().notNull(),
 });
 
@@ -330,6 +341,7 @@ export const costEstimates = pgTable('cost_estimates', {
 export const attachments = pgTable('attachments', {
   id: uuid('id').defaultRandom().primaryKey(),
   projectId: uuid('project_id').references(() => projects.id),
+  fieldEventId: uuid('field_event_id'),
   conversationId: uuid('conversation_id').references(() => conversations.id),
   uploadedByUserId: uuid('uploaded_by_user_id')
     .notNull()
@@ -338,8 +350,96 @@ export const attachments = pgTable('attachments', {
   mimeType: text('mime_type').notNull(),
   sizeBytes: integer('size_bytes').notNull(),
   storageKey: text('storage_key').notNull(),
+  caption: text('caption'),
+  translations: jsonb('translations')
+    .$type<Partial<Record<'en' | 'ta' | 'si', Record<string, string>>>>()
+    .notNull()
+    .default({}),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
+
+// 9b. Project Change Approval Requests, Doubts/Q&A, and Post-Completion Field Visits / Maintenance / Damage
+export const projectChangeRequests = pgTable(
+  'project_change_requests',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    requestedByUserId: uuid('requested_by_user_id')
+      .notNull()
+      .references(() => users.id),
+    proposedChanges: jsonb('proposed_changes').$type<Record<string, unknown>>().notNull(),
+    previousSnapshot: jsonb('previous_snapshot').$type<Record<string, unknown>>().notNull(),
+    reason: text('reason').notNull(),
+    status: text('status').notNull().default('PENDING'), // PENDING | APPROVED | REJECTED
+    reviewedByUserId: uuid('reviewed_by_user_id').references(() => users.id),
+    reviewNotes: text('review_notes'),
+    translations: jsonb('translations')
+      .$type<Partial<Record<'en' | 'ta' | 'si', Record<string, string>>>>()
+      .notNull()
+      .default({}),
+    reviewedAt: timestamp('reviewed_at'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('idx_change_req_project').on(table.projectId),
+    index('idx_change_req_status').on(table.status),
+  ]
+);
+
+export const projectDoubts = pgTable(
+  'project_doubts',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    askedByUserId: uuid('asked_by_user_id')
+      .notNull()
+      .references(() => users.id),
+    question: text('question').notNull(),
+    answer: text('answer'),
+    answeredByUserId: uuid('answered_by_user_id').references(() => users.id),
+    status: text('status').notNull().default('OPEN'), // OPEN | ANSWERED
+    translations: jsonb('translations')
+      .$type<Partial<Record<'en' | 'ta' | 'si', Record<string, string>>>>()
+      .notNull()
+      .default({}),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    answeredAt: timestamp('answered_at'),
+  },
+  (table) => [index('idx_project_doubts_project').on(table.projectId)]
+);
+
+export const projectFieldEvents = pgTable(
+  'project_field_events',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    eventType: text('event_type').notNull(), // FIELD_VISIT | MAINTENANCE | DAMAGE_REPORT
+    title: text('title').notNull(),
+    notes: text('notes').notNull(),
+    severity: text('severity'), // LOW | MEDIUM | HIGH | CRITICAL
+    status: text('status').notNull().default('OPEN'), // RECORDED | OPEN | IN_PROGRESS | RESOLVED
+    eventDate: timestamp('event_date').defaultNow().notNull(),
+    locationNote: text('location_note'),
+    translations: jsonb('translations')
+      .$type<Partial<Record<'en' | 'ta' | 'si', Record<string, string>>>>()
+      .notNull()
+      .default({}),
+    recordedByUserId: uuid('recorded_by_user_id')
+      .notNull()
+      .references(() => users.id),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('idx_field_events_project').on(table.projectId),
+    index('idx_field_events_type').on(table.eventType),
+  ]
+);
 
 export const generatedDocuments = pgTable('generated_documents', {
   id: uuid('id').defaultRandom().primaryKey(),

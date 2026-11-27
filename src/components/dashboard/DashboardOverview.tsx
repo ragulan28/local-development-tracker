@@ -165,18 +165,29 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
             <p className="mt-4 text-sm text-slate-500">No proposals recorded yet in this scope.</p>
           ) : (
             <div className="mt-3 divide-y divide-slate-100">
-              {projects.slice(0, 5).map((p) => (
-                <div key={p.id} className="py-3">
-                  <div className="text-sm font-medium text-slate-900">{p.title}</div>
-                  <div className="mt-0.5 text-xs text-slate-500">
-                    <span className="font-medium text-slate-700">{p.status}</span>
-                    <span aria-hidden="true"> · </span>
-                    <span>{p.vaddaraNameEn}</span>
-                    <span aria-hidden="true"> · </span>
-                    <span>Priority: {p.latestPriority?.communityPriority ?? 'Unrated'}</span>
+              {projects.slice(0, 5).map((p) => {
+                const addressLine = [
+                  p.vaddaraNameEn,
+                  p.gsDivision ? `GS: ${p.gsDivision}` : null,
+                  p.dsDivisionNameEn,
+                  p.districtNameEn,
+                  p.provinceNameEn,
+                ]
+                  .filter(Boolean)
+                  .join(' · ');
+
+                return (
+                  <div key={p.id} className="py-3">
+                    <div className="text-sm font-medium text-slate-900">{p.title}</div>
+                    <div className="mt-0.5 text-xs text-slate-500">
+                      <span className="font-medium text-slate-700">{p.status}</span>
+                      <span aria-hidden="true"> · </span>
+                      <span>Priority: {p.latestPriority?.communityPriority ?? 'Unrated'}</span>
+                    </div>
+                    <div className="mt-0.5 text-xs text-slate-500">{addressLine}</div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </section>

@@ -86,3 +86,67 @@ export async function apiDownloadFile(path: string, fallbackFileName: string): P
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+export async function apiPostDownloadFile(
+  path: string,
+  body: unknown,
+  fallbackFileName: string
+): Promise<void> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    'X-Requested-With': 'XMLHttpRequest',
+  };
+  if (sessionToken) {
+    headers['X-Session-Token'] = sessionToken;
+  }
+
+  const res = await fetch(path, {
+    method: 'POST',
+    credentials: 'include',
+    headers,
+    body: JSON.stringify(body),
+  });
+
+  if (!res.ok) {
+    const errBody = await res.json().catch(() => ({}));
+    throw new Error(
+      typeof errBody?.error === 'string' ? errBody.error : `Export failed (${res.status})`
+    );
+  }
+
+  const blob = await res.blob();
+  const disposition = res.headers.get('Content-Disposition') || '';
+  const match = disposition.match(/filename="([^"]+)"/);
+  const fileName = match?.[1] || fallbackFileName;
+
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = fileName;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export async function apiFetchBlobUrl(path: string): Promise<string> {
+  const headers: Record<string, string> = {
+    'X-Requested-With': 'XMLHttpRequest',
+  };
+  if (sessionToken) {
+    headers['X-Session-Token'] = sessionToken;
+  }
+
+  const res = await fetch(path, {
+    method: 'GET',
+    credentials: 'include',
+    headers,
+  });
+
+  if (!res.ok) {
+    throw new Error(`Could not load media (${res.status})`);
+  }
+  const blob = await res.blob();
+  return URL.createObjectURL(blob);
+}
+
+

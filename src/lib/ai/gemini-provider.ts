@@ -65,7 +65,7 @@ export const documentTemplateKeys = [
 ] as const;
 
 export type DocumentTemplateKey = (typeof documentTemplateKeys)[number];
-export const documentFormats = ['PDF', 'DOCX', 'XLSX'] as const;
+export const documentFormats = ['PDF', 'DOCX', 'XLSX', 'CSV'] as const;
 export type DocumentFormat = (typeof documentFormats)[number];
 
 export const universalAssistantOutputSchema = z.object({
@@ -82,6 +82,11 @@ export const universalAssistantOutputSchema = z.object({
       title: z.string().nullable().optional(),
       category: z.enum(projectCategories).nullable().optional(),
       projectType: z.string().nullable().optional(),
+      vaddaram: z.string().nullable().optional(),
+      gsDivision: z.string().nullable().optional(),
+      dsDivision: z.string().nullable().optional(),
+      district: z.string().nullable().optional(),
+      province: z.string().nullable().optional(),
       locationDescription: z.string().nullable().optional(),
       landmark: z.string().nullable().optional(),
       existingProblem: z.string().nullable().optional(),
@@ -94,11 +99,26 @@ export const universalAssistantOutputSchema = z.object({
   documentRequest: z
     .object({
       templateKey: z.enum(documentTemplateKeys),
-      format: z.enum(['PDF', 'DOCX', 'XLSX']).default('PDF'),
+      format: z.enum(['PDF', 'DOCX', 'XLSX', 'CSV']).default('PDF'),
       language: z.enum(['en', 'ta', 'si']).optional(),
       targetProjectId: z.string().nullable().optional(),
       recipientAuthority: z.string().nullable().optional(),
       customInstructions: z.string().nullable().optional(),
+      filters: z
+        .object({
+          status: z.string().nullable().optional(),
+          category: z.string().nullable().optional(),
+          priority: z.string().nullable().optional(),
+          province: z.string().nullable().optional(),
+          district: z.string().nullable().optional(),
+          dsDivision: z.string().nullable().optional(),
+          gsDivision: z.string().nullable().optional(),
+          vaddaram: z.string().nullable().optional(),
+          hasOpenDamage: z.boolean().nullable().optional(),
+          hasPendingChange: z.boolean().nullable().optional(),
+        })
+        .nullable()
+        .optional(),
     })
     .nullable()
     .optional(),
@@ -113,6 +133,10 @@ export interface CompactProjectContext {
   title: string;
   category: string;
   vaddara: string;
+  gsDivision: string | null;
+  dsDivision: string | null;
+  district: string | null;
+  province: string | null;
   location: string;
   status: string;
   submitter: string;
@@ -124,6 +148,12 @@ export interface CompactProjectContext {
   problemSummary: string;
   solutionSummary: string;
   latestVerification: string | null;
+  pendingChangeRequests: number;
+  openDoubts: number;
+  fieldVisitsCount: number;
+  maintenanceCount: number;
+  openDamageReports: number;
+  photosCount: number;
 }
 
 export interface UniversalAssistantInput {
@@ -132,6 +162,12 @@ export interface UniversalAssistantInput {
   userRoles: RoleCode[];
   canSubmitNewProposal: boolean;
   scopeLabel: string;
+  scopeHierarchy?: {
+    vaddaram: string | null;
+    dsDivision: string | null;
+    district: string | null;
+    province: string | null;
+  };
   compactSummary: string;
   currentDraft: Record<string, unknown>;
   recentMessages: Array<{ sender: string; content: string }>;
@@ -242,14 +278,16 @@ function runGroundedAssistantFallback(
   const lower = input.userMessage.toLowerCase();
   const lang = input.preferredLanguage;
 
-  // Detect explicit document requests (PDF / DOCX / XLSX)
+  // Detect explicit document requests (PDF / DOCX / XLSX / CSV)
   const wantsDoc =
-    /(document|report|letter|pdf|docx|word|xlsx|excel|spreadsheet|proposal doc|funding request|plan summary|ஆவணம்|அறிக்கை|கடிதம்|ලේඛන|වාර්තාව|ලිපිය)/.test(
+    /(document|report|letter|pdf|docx|word|xlsx|excel|csv|spreadsheet|export|proposal doc|funding request|plan summary|ஆவணம்|அறிக்கை|கடிதம்|ලේඛන|වාර්තාව|ලිපිය)/.test(
       lower
     );
 
   if (wantsDoc) {
-    const format: DocumentFormat = /(xlsx|excel|spreadsheet|sheet|table)/.test(lower)
+    const format: DocumentFormat = /\bcsv\b/.test(lower)
+      ? 'CSV'
+      : /(xlsx|excel|spreadsheet|sheet|table)/.test(lower)
       ? 'XLSX'
       : /(docx|word|editable)/.test(lower)
       ? 'DOCX'
@@ -332,7 +370,15 @@ function runGroundedAssistantFallback(
             : 'Indicative AI estimate only — not an official engineering estimate'
         })`
       : 'No cost estimate recorded';
-    return `${idx + 1}. ${p.title} (${p.vaddara})\n   Status: ${p.status} · Priority: ${
+    const addrParts = [
+      p.location,
+      p.vaddara ? `Vaddaram: ${p.vaddara}` : null,
+      p.gsDivision ? `GS Division: ${p.gsDivision}` : null,
+      p.dsDivision ? `DS Division: ${p.dsDivision}` : null,
+      p.district ? `District: ${p.district}` : null,
+      p.province ? `Province: ${p.province}` : null,
+    ].filter(Boolean);
+    return `${idx + 1}. ${p.title}\n   Address: ${addrParts.join(' | ')}\n   Status: ${p.status} · Priority: ${
       p.communityPriority ?? 'Unassessed'
     } · Readiness: ${p.proposalReadiness ?? 'Pending'}\n   Cost: ${costNote}`;
   });
@@ -379,10 +425,10 @@ export async function processUniversalAssistantTurn(
     'Core Rules:',
     '1. Always reply in the user language (Tamil, Sinhala, or English). Default to preferredLanguage if unclear.',
     '2. Classify user intent accurately: PROPOSAL_INTAKE, PROJECT_QA, DOCUMENT_REQUEST, or WORKFLOW_GUIDANCE.',
-    '3. PROJECT_QA: Answer strictly using ONLY the projects provided in scopedProjects. Cite exact project titles, statuses, communityPriority (separate from proposalReadiness), and clearly state that any AI_INDICATIVE cost is an indicative estimate only and NOT an official engineering estimate. If no matching project is in scopedProjects, say so honestly.',
-    '4. DOCUMENT_REQUEST: Whenever the user asks to prepare, generate, export, or draft a proposal, funding request, letter to Divisional Secretary, Vaddara summary, divisional/consolidated plan, verified-projects report, or official letter, set intent="DOCUMENT_REQUEST" and populate documentRequest with the best templateKey, requested format (PDF, DOCX, or XLSX; default PDF if unstated, XLSX for tables/spreadsheets, DOCX for letters/editable proposals), language (en/ta/si), and matching targetProjectId from scopedProjects if the request refers to a specific project.',
-    '5. PROPOSAL_INTAKE: Only collect proposal details if canSubmitNewProposal is true. Ask ONE simple question at a time. Never invent facts. Set readyForConfirmation=true only when title, locationDescription, existingProblem, and proposedSolution are stated. If canSubmitNewProposal is false and the user asks to submit a new community proposal, politely explain that only Vaddara Sabai Board Members submit community proposals.',
-    '6. STRICT GOVERNANCE GUARDRAIL: Never verify a project, reject a project, appoint an official, change organizational roles, or submit a proposal without explicit human confirmation. If a user asks you to verify/reject a project or manage accounts, set recommendedTab to the right screen (e.g. "verification" or "users") and guide them to perform the formal action themselves.',
+    '3. PROJECT_QA: Answer strictly using ONLY the projects provided in scopedProjects. Users may ask doubts about a project, filter projects by status/category/priority/address (Vaddaram, GS Division, DS Division, District, Province), or ask about pending change approvals, open doubts, field visits, maintenance, damage reports, or uploaded photos. Cite exact project titles, full addresses, statuses, communityPriority (separate from proposalReadiness), and clearly state that any AI_INDICATIVE cost is an indicative estimate only and NOT an official engineering estimate. If no matching project is in scopedProjects, say so honestly.',
+    '4. DOCUMENT_REQUEST: Whenever the user asks to prepare, filter-and-export, generate, or draft a proposal, funding request, letter to Divisional Secretary, Vaddara summary, divisional/consolidated plan, verified-projects report, or official letter, set intent="DOCUMENT_REQUEST" and populate documentRequest with templateKey, requested format (PDF, DOCX, XLSX, or CSV; default PDF if unstated, CSV when asked for CSV, XLSX for Excel/tables, DOCX for letters/editable proposals), language (en/ta/si), matching targetProjectId if referring to one project, and optional filters (status, category, priority, province, district, dsDivision, gsDivision, vaddaram, hasOpenDamage, hasPendingChange) whenever the user specifies filter conditions.',
+    '5. PROPOSAL_INTAKE: Only collect proposal details if canSubmitNewProposal is true. Ask ONE simple question at a time. Never invent facts. Collect the complete project address including street/location (locationDescription), GS Division (gsDivision — Grama Niladhari / Grama Sevaka division), and confirm Vaddaram, DS Division, District, and Province (using scopeHierarchy defaults when assigned). Set readyForConfirmation=true only when title, locationDescription, gsDivision, existingProblem, and proposedSolution are stated (or if the user explicitly confirms they do not know GS Division yet). If canSubmitNewProposal is false and the user asks to submit a new community proposal, politely explain that only Vaddara Sabai Board Members submit community proposals.',
+    '6. STRICT GOVERNANCE GUARDRAIL: Never verify a project, reject a project, approve a change request, appoint an official, change organizational roles, or submit a proposal without explicit human confirmation. Remind users that updating details on an existing project goes through Change Approval (in Projects / Verification), and completed projects support Field Visits, Maintenance, Damage Reports, Doubts Q&A, and Photo Uploads in the Projects tab.',
     '7. Keep replyText clear, concise, and accessible. Provide 2-4 short suggestedReplies in the same language. Keep compactSummary under 45 words.',
   ].join('\n');
 
@@ -390,6 +436,7 @@ export async function processUniversalAssistantTurn(
     roles: input.userRoles,
     canSubmitNewProposal: input.canSubmitNewProposal,
     scope: input.scopeLabel,
+    scopeHierarchy: input.scopeHierarchy ?? null,
     preferredLanguage: input.preferredLanguage,
     workspaceStats: input.workspaceStats,
     compactSummary: input.compactSummary || 'None yet',
@@ -416,6 +463,11 @@ export async function processUniversalAssistantTurn(
           title: { type: Type.STRING, nullable: true },
           category: { type: Type.STRING, nullable: true },
           projectType: { type: Type.STRING, nullable: true },
+          vaddaram: { type: Type.STRING, nullable: true },
+          gsDivision: { type: Type.STRING, nullable: true },
+          dsDivision: { type: Type.STRING, nullable: true },
+          district: { type: Type.STRING, nullable: true },
+          province: { type: Type.STRING, nullable: true },
           locationDescription: { type: Type.STRING, nullable: true },
           landmark: { type: Type.STRING, nullable: true },
           existingProblem: { type: Type.STRING, nullable: true },
@@ -430,11 +482,27 @@ export async function processUniversalAssistantTurn(
         nullable: true,
         properties: {
           templateKey: { type: Type.STRING, enum: [...documentTemplateKeys] },
-          format: { type: Type.STRING, enum: ['PDF', 'DOCX', 'XLSX'] },
+          format: { type: Type.STRING, enum: ['PDF', 'DOCX', 'XLSX', 'CSV'] },
           language: { type: Type.STRING, enum: ['en', 'ta', 'si'] },
           targetProjectId: { type: Type.STRING, nullable: true },
           recipientAuthority: { type: Type.STRING, nullable: true },
           customInstructions: { type: Type.STRING, nullable: true },
+          filters: {
+            type: Type.OBJECT,
+            nullable: true,
+            properties: {
+              status: { type: Type.STRING, nullable: true },
+              category: { type: Type.STRING, nullable: true },
+              priority: { type: Type.STRING, nullable: true },
+              province: { type: Type.STRING, nullable: true },
+              district: { type: Type.STRING, nullable: true },
+              dsDivision: { type: Type.STRING, nullable: true },
+              gsDivision: { type: Type.STRING, nullable: true },
+              vaddaram: { type: Type.STRING, nullable: true },
+              hasOpenDamage: { type: Type.BOOLEAN, nullable: true },
+              hasPendingChange: { type: Type.BOOLEAN, nullable: true },
+            },
+          },
         },
       },
       readyForConfirmation: { type: Type.BOOLEAN },

@@ -87,6 +87,7 @@ export interface ProjectDTO {
   category: string;
   projectType: string | null;
   vaddaraId: string;
+  gsDivision: string | null;
   locationDescription: string;
   landmark: string | null;
   existingProblem: string;
@@ -95,6 +96,7 @@ export interface ProjectDTO {
   affectedHouseholds: number | null;
   technicalAttributes: Record<string, unknown>;
   status: string;
+  completedAt: string | null;
   submittedByUserId: string;
   isDemo: boolean;
   createdAt: string;
@@ -102,6 +104,15 @@ export interface ProjectDTO {
   vaddaraNameEn: string;
   vaddaraNameTa: string;
   vaddaraNameSi: string;
+  dsDivisionNameEn: string | null;
+  dsDivisionNameTa: string | null;
+  dsDivisionNameSi: string | null;
+  districtNameEn: string | null;
+  districtNameTa: string | null;
+  districtNameSi: string | null;
+  provinceNameEn: string | null;
+  provinceNameTa: string | null;
+  provinceNameSi: string | null;
   vaddaraLineagePath: string;
   submitterName: string;
   latestPriority: {
@@ -126,6 +137,65 @@ export interface ProjectDTO {
     decidedAt: string;
     decidedByName: string;
   }>;
+  changeRequests: ProjectChangeRequestDTO[];
+  doubts: ProjectDoubtDTO[];
+  fieldEvents: ProjectFieldEventDTO[];
+  attachments: ProjectAttachmentDTO[];
+}
+
+export interface ProjectAttachmentDTO {
+  id: string;
+  projectId: string | null;
+  fieldEventId: string | null;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  caption: string | null;
+  uploadedByName: string;
+  createdAt: string;
+}
+
+export interface ProjectChangeRequestDTO {
+  id: string;
+  projectId: string;
+  requestedByUserId: string;
+  requestedByName: string;
+  proposedChanges: Record<string, unknown>;
+  previousSnapshot: Record<string, unknown>;
+  reason: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  reviewedByName: string | null;
+  reviewNotes: string | null;
+  reviewedAt: string | null;
+  createdAt: string;
+}
+
+export interface ProjectDoubtDTO {
+  id: string;
+  projectId: string;
+  askedByUserId: string;
+  askedByName: string;
+  question: string;
+  answer: string | null;
+  answeredByName: string | null;
+  status: 'OPEN' | 'ANSWERED';
+  createdAt: string;
+  answeredAt: string | null;
+}
+
+export interface ProjectFieldEventDTO {
+  id: string;
+  projectId: string;
+  eventType: 'FIELD_VISIT' | 'MAINTENANCE' | 'DAMAGE_REPORT';
+  title: string;
+  notes: string;
+  severity: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL' | null;
+  status: 'RECORDED' | 'OPEN' | 'IN_PROGRESS' | 'RESOLVED';
+  eventDate: string;
+  locationNote: string | null;
+  recordedByName: string;
+  createdAt: string;
+  photos: ProjectAttachmentDTO[];
 }
 
 export interface AuditLogDTO {
@@ -152,7 +222,7 @@ export type DocumentTemplateKey =
   | 'VERIFIED_PROJECTS_REPORT'
   | 'GENERAL_OFFICIAL_LETTER';
 
-export type DocumentFormat = 'PDF' | 'DOCX' | 'XLSX';
+export type DocumentFormat = 'PDF' | 'DOCX' | 'XLSX' | 'CSV';
 
 export interface GeneratedDocumentSummaryDTO {
   id: string;
@@ -197,6 +267,20 @@ export interface ActiveConversationDTO {
   messages: ConversationMessageDTO[];
   summary: string;
   canSubmitNewProposal?: boolean;
+  scopeHierarchy?: {
+    vaddaraNameEn: string | null;
+    vaddaraNameTa: string | null;
+    vaddaraNameSi: string | null;
+    dsDivisionNameEn: string | null;
+    dsDivisionNameTa: string | null;
+    dsDivisionNameSi: string | null;
+    districtNameEn: string | null;
+    districtNameTa: string | null;
+    districtNameSi: string | null;
+    provinceNameEn: string | null;
+    provinceNameTa: string | null;
+    provinceNameSi: string | null;
+  };
 }
 
 export interface DemoAccountHint {

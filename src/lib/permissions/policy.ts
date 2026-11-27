@@ -229,6 +229,44 @@ export function canEditProject(
 }
 
 /**
+ * Change approval & lifecycle governance rule:
+ * - Vaddara President for the exact Vaddara OR a Coordinator whose geographic subtree covers the project
+ *   may approve/reject detail change requests and update project completion/maintenance statuses.
+ * - Super Admin has no automatic political approval authority unless holding a separate political role.
+ */
+export function canApproveProjectChange(
+  actorAssignments: ActiveRoleAssignment[],
+  projectVaddaraId: string,
+  projectVaddaraLineagePath: string
+): PolicyDecision {
+  const isVaddaraPresident = actorAssignments.some(
+    (a) => a.roleCode === 'VADDARA_PRESIDENT' && a.geographicUnitId === projectVaddaraId
+  );
+  if (isVaddaraPresident) {
+    return { allowed: true };
+  }
+
+  const isInScopeCoordinator = actorAssignments.some(
+    (a) =>
+      !a.isSystemAdmin &&
+      (a.roleCode === 'DIVISIONAL_COORDINATOR' ||
+        a.roleCode === 'DISTRICT_COORDINATOR' ||
+        a.roleCode === 'PROVINCIAL_COORDINATOR' ||
+        a.roleCode === 'COUNTRY_COORDINATOR') &&
+      isWithinGeographicScope(a.lineagePath, projectVaddaraLineagePath)
+  );
+  if (isInScopeCoordinator) {
+    return { allowed: true };
+  }
+
+  return {
+    allowed: false,
+    reason:
+      'Only the authorized Vaddara President or an in-scope Coordinator may approve or reject project detail changes.',
+  };
+}
+
+/**
  * Confirmed rule:
  * - Board Members can view all projects within their same Vaddara.
  * - Vaddara President can view all projects within their Vaddara.

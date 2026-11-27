@@ -13,6 +13,7 @@ import {
   CompactProjectContext,
   processUniversalAssistantTurn,
 } from '../../lib/ai/gemini-provider.ts';
+import { translateFieldsToAllLanguages } from '../../lib/ai/translation.service.ts';
 import {
   ActiveRoleAssignment,
   canSubmitProposal,
@@ -20,26 +21,30 @@ import {
 import { LanguageCode } from '../../lib/validation/schemas.ts';
 import { recordAuditLog } from '../audit/audit.service.ts';
 import { generateStructuredDocument } from '../documents/documents.service.ts';
-import { listScopedProjects } from '../projects/projects.service.ts';
+import {
+  listScopedProjects,
+  ResolvedHierarchyAddress,
+  resolveHierarchyFromLineage,
+} from '../projects/projects.service.ts';
 import { listScopedUsers } from '../users/users.service.ts';
 
 async function resolveConversationUnit(assignments: ActiveRoleAssignment[]): Promise<{
   id: string;
   label: string;
+  hierarchy: ResolvedHierarchyAddress;
 }> {
+  const allUnits = await db.select().from(geographicUnits);
+  const unitByCode = new Map(allUnits.map((u) => [u.code, u]));
   const withUnit = assignments.find((a) => a.geographicUnitId !== null);
   if (withUnit && withUnit.geographicUnitId) {
     return {
       id: withUnit.geographicUnitId,
       label: withUnit.geographicUnitNameEn || 'Assigned Scope',
+      hierarchy: resolveHierarchyFromLineage(withUnit.lineagePath, unitByCode),
     };
   }
   // Fallback for Super Admin (who holds no geographic unit) to root country record for conversation context only
-  const [countryUnit] = await db
-    .select()
-    .from(geographicUnits)
-    .where(eq(geographicUnits.code, 'LK'))
-    .limit(1);
+  const countryUnit = allUnits.find((u) => u.code === 'LK');
 
   if (!countryUnit) {
     throw Object.assign(new Error('Geographic hierarchy is not initialized.'), { statusCode: 500 });
@@ -47,6 +52,7 @@ async function resolveConversationUnit(assignments: ActiveRoleAssignment[]): Pro
   return {
     id: countryUnit.id,
     label: 'Sri Lanka (System Administration)',
+    hierarchy: resolveHierarchyFromLineage(countryUnit.lineagePath, unitByCode),
   };
 }
 
@@ -86,6 +92,7 @@ export async function getOrCreateActiveConversation(
       messages,
       summary: summary?.summaryText ?? '',
       canSubmitNewProposal: canPropose,
+      scopeHierarchy: scopeUnit.hierarchy,
     };
   }
 
@@ -127,6 +134,7 @@ export async function getOrCreateActiveConversation(
     messages: [welcomeMsg],
     summary: '',
     canSubmitNewProposal: canPropose,
+    scopeHierarchy: scopeUnit.hierarchy,
   };
 }
 
@@ -186,7 +194,7 @@ export async function sendConversationMessage(params: {
       .from(conversationSummaries)
       .where(eq(conversationSummaries.conversationId, conv.id))
       .limit(1),
-    listScopedProjects(params.assignments),
+    listScopedProjects(params.assignments, undefined, params.preferredLanguage),
     listScopedUsers(params.assignments),
   ]);
 
@@ -195,6 +203,10 @@ export async function sendConversationMessage(params: {
     title: p.title,
     category: p.category,
     vaddara: p.vaddaraNameEn,
+    gsDivision: p.gsDivision ?? null,
+    dsDivision: p.dsDivisionNameEn ?? null,
+    district: p.districtNameEn ?? null,
+    province: p.provinceNameEn ?? null,
     location: p.locationDescription,
     status: p.status,
     submitter: p.submitterName,
@@ -209,6 +221,14 @@ export async function sendConversationMessage(params: {
       p.verificationHistory.length > 0
         ? `${p.verificationHistory[0].decision} by ${p.verificationHistory[0].decidedByName}`
         : null,
+    pendingChangeRequests: p.changeRequests.filter((c) => c.status === 'PENDING').length,
+    openDoubts: p.doubts.filter((d) => d.status === 'OPEN').length,
+    fieldVisitsCount: p.fieldEvents.filter((e) => e.eventType === 'FIELD_VISIT').length,
+    maintenanceCount: p.fieldEvents.filter((e) => e.eventType === 'MAINTENANCE').length,
+    openDamageReports: p.fieldEvents.filter(
+      (e) => e.eventType === 'DAMAGE_REPORT' && e.status !== 'RESOLVED'
+    ).length,
+    photosCount: p.attachments.length,
   }));
 
   const aiResult = await processUniversalAssistantTurn({
@@ -217,6 +237,12 @@ export async function sendConversationMessage(params: {
     userRoles: params.assignments.map((a) => a.roleCode),
     canSubmitNewProposal: canPropose,
     scopeLabel: scopeUnit.label,
+    scopeHierarchy: {
+      vaddaram: scopeUnit.hierarchy.vaddaraNameEn,
+      dsDivision: scopeUnit.hierarchy.dsDivisionNameEn,
+      district: scopeUnit.hierarchy.districtNameEn,
+      province: scopeUnit.hierarchy.provinceNameEn,
+    },
     compactSummary: summaryRows[0]?.summaryText ?? '',
     currentDraft: conv.draftPayload ?? {},
     recentMessages: recentMsgs
@@ -258,6 +284,7 @@ export async function sendConversationMessage(params: {
       format: reqDoc.format || 'PDF',
       language: reqDoc.language || aiResult.detectedLanguage || params.preferredLanguage,
       projectId: validTargetProjectId,
+      filters: reqDoc.filters ?? null,
       recipientAuthority: reqDoc.recipientAuthority ?? null,
       customInstructions: reqDoc.customInstructions ?? null,
       ipAddress: params.ipAddress,
@@ -376,6 +403,20 @@ export async function confirmDraftAsProject(params: {
     );
   }
 
+  const { sourceLanguage, translations } = await translateFieldsToAllLanguages(
+    {
+      title,
+      projectType: payload.projectType ? String(payload.projectType) : null,
+      gsDivision: payload.gsDivision ? String(payload.gsDivision).trim() : null,
+      locationDescription,
+      landmark: payload.landmark ? String(payload.landmark) : null,
+      existingProblem,
+      proposedSolution,
+      beneficiaries: payload.beneficiaries ? String(payload.beneficiaries) : null,
+    },
+    (conv.detectedLanguage as LanguageCode) || 'en'
+  );
+
   return await db.transaction(async (tx) => {
     const [createdProject] = await tx
       .insert(projects)
@@ -384,6 +425,7 @@ export async function confirmDraftAsProject(params: {
         category,
         projectType: payload.projectType ? String(payload.projectType) : null,
         vaddaraId: conv.vaddaraId,
+        gsDivision: payload.gsDivision ? String(payload.gsDivision).trim() : null,
         locationDescription,
         landmark: payload.landmark ? String(payload.landmark) : null,
         existingProblem,
@@ -391,6 +433,8 @@ export async function confirmDraftAsProject(params: {
         beneficiaries: payload.beneficiaries ? String(payload.beneficiaries) : null,
         affectedHouseholds:
           typeof payload.affectedHouseholds === 'number' ? payload.affectedHouseholds : null,
+        sourceLanguage,
+        translations,
         technicalAttributes: {},
         status: 'SUBMITTED',
         submittedByUserId: params.userId,

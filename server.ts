@@ -14,7 +14,7 @@ async function startServer() {
   const PORT = 3000;
 
   app.set('trust proxy', 1);
-  app.use(express.json({ limit: '8mb' }));
+  app.use(express.json({ limit: '12mb' }));
 
   // Basic security headers (compatible with AI Studio iframe preview)
   app.use((_req, res, next) => {

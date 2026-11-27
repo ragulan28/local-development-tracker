@@ -45,9 +45,18 @@ import {
   listScopedGeographicUnits,
 } from '../modules/organizational-hierarchy/hierarchy.service.ts';
 import {
+  answerProjectDoubt,
+  askProjectDoubt,
+  createProjectFieldEvent,
+  getAuthorizedAttachmentFile,
   listScopedProjects,
   recordFormalVerificationDecision,
+  reviewProjectChangeRequest,
+  submitProjectChangeRequest,
+  updateFieldEventStatus,
   updateProjectDetails,
+  updateProjectLifecycleStatus,
+  uploadProjectImage,
 } from '../modules/projects/projects.service.ts';
 import {
   adminResetUserPassword,
@@ -288,13 +297,82 @@ apiRouter.post('/users/:id/roles', requireAuth, async (req: AuthRequest, res: Re
   }
 });
 
-// Scoped Projects & Vaddara President Formal Verification
+// Scoped Projects, Multi-Condition Filtering, Change Approvals, Doubts, Lifecycle Events & Photos
+const projectFilterSchema = z.object({
+  status: z.string().trim().max(40).nullable().optional(),
+  category: z.string().trim().max(60).nullable().optional(),
+  priority: z.string().trim().max(30).nullable().optional(),
+  province: z.string().trim().max(120).nullable().optional(),
+  district: z.string().trim().max(120).nullable().optional(),
+  dsDivision: z.string().trim().max(120).nullable().optional(),
+  gsDivision: z.string().trim().max(160).nullable().optional(),
+  vaddaram: z.string().trim().max(120).nullable().optional(),
+  search: z.string().trim().max(200).nullable().optional(),
+  hasOpenDamage: z.boolean().nullable().optional(),
+  hasPendingChange: z.boolean().nullable().optional(),
+});
+
 apiRouter.get('/projects', requireAuth, async (req: AuthRequest, res: Response) => {
   try {
-    const items = await listScopedProjects(req.authUser!.assignments);
+    const q = req.query;
+    const filters = {
+      status: typeof q.status === 'string' ? q.status : undefined,
+      category: typeof q.category === 'string' ? q.category : undefined,
+      priority: typeof q.priority === 'string' ? q.priority : undefined,
+      province: typeof q.province === 'string' ? q.province : undefined,
+      district: typeof q.district === 'string' ? q.district : undefined,
+      dsDivision: typeof q.dsDivision === 'string' ? q.dsDivision : undefined,
+      gsDivision: typeof q.gsDivision === 'string' ? q.gsDivision : undefined,
+      vaddaram: typeof q.vaddaram === 'string' ? q.vaddaram : undefined,
+      search: typeof q.search === 'string' ? q.search : undefined,
+      hasOpenDamage: q.hasOpenDamage === 'true' ? true : undefined,
+      hasPendingChange: q.hasPendingChange === 'true' ? true : undefined,
+    };
+    const items = await listScopedProjects(req.authUser!.assignments, filters);
     res.json({ projects: items });
   } catch (error) {
     sendError(res, error, 'Failed to load projects.');
+  }
+});
+
+apiRouter.post('/projects/export', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const parsed = z
+      .object({
+        format: z.enum(documentFormats).default('PDF'),
+        language: languageSchema.optional(),
+        templateKey: z.enum(documentTemplateKeys).default('DIVISIONAL_PLAN'),
+        filters: projectFilterSchema.nullable().optional(),
+      })
+      .parse(req.body);
+
+    const doc = await generateStructuredDocument({
+      actorUserId: req.authUser!.id,
+      actorName: req.authUser!.fullName,
+      actorAssignments: req.authUser!.assignments,
+      templateKey: parsed.templateKey,
+      format: parsed.format,
+      language: parsed.language || req.authUser!.preferredLanguage,
+      projectId: null,
+      filters: parsed.filters ?? null,
+      recipientAuthority: null,
+      customInstructions: null,
+      ipAddress: getClientIp(req),
+    });
+
+    const exported = await exportDocumentBinary({
+      actorUserId: req.authUser!.id,
+      actorAssignments: req.authUser!.assignments,
+      documentId: doc.id,
+      requestedFormat: parsed.format,
+      filters: parsed.filters ?? null,
+    });
+
+    res.setHeader('Content-Type', exported.mimeType);
+    res.setHeader('Content-Disposition', `attachment; filename="${exported.fileName}"`);
+    res.send(exported.buffer);
+  } catch (error) {
+    sendError(res, error, 'Could not export filtered projects.');
   }
 });
 
@@ -304,7 +382,9 @@ apiRouter.patch('/projects/:id', requireAuth, async (req: AuthRequest, res: Resp
     const patch = z
       .object({
         title: z.string().trim().min(3).max(200).optional(),
+        gsDivision: z.string().trim().max(160).nullable().optional(),
         locationDescription: z.string().trim().min(3).max(300).optional(),
+        landmark: z.string().trim().max(200).nullable().optional(),
         existingProblem: z.string().trim().min(5).max(2000).optional(),
         proposedSolution: z.string().trim().min(5).max(2000).optional(),
         beneficiaries: z.string().trim().max(300).optional(),
@@ -322,6 +402,243 @@ apiRouter.patch('/projects/:id', requireAuth, async (req: AuthRequest, res: Resp
     res.json({ project: updated });
   } catch (error) {
     sendError(res, error, 'Could not update project.');
+  }
+});
+
+apiRouter.post('/projects/:id/change-requests', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const projectId = z.string().uuid().parse(req.params.id);
+    const parsed = z
+      .object({
+        reason: z.string().trim().min(5).max(600),
+        proposedChanges: z.object({
+          title: z.string().trim().min(3).max(200).optional(),
+          gsDivision: z.string().trim().max(160).nullable().optional(),
+          locationDescription: z.string().trim().min(3).max(300).optional(),
+          landmark: z.string().trim().max(200).nullable().optional(),
+          existingProblem: z.string().trim().min(5).max(2000).optional(),
+          proposedSolution: z.string().trim().min(5).max(2000).optional(),
+          beneficiaries: z.string().trim().max(300).nullable().optional(),
+          affectedHouseholds: z.number().int().nonnegative().nullable().optional(),
+        }),
+      })
+      .parse(req.body);
+
+    const changeRequest = await submitProjectChangeRequest({
+      actorUserId: req.authUser!.id,
+      actorAssignments: req.authUser!.assignments,
+      projectId,
+      proposedChanges: parsed.proposedChanges,
+      reason: parsed.reason,
+      ipAddress: getClientIp(req),
+    });
+    res.status(201).json({ changeRequest });
+  } catch (error) {
+    sendError(res, error, 'Could not submit change approval request.');
+  }
+});
+
+apiRouter.post(
+  '/projects/:id/change-requests/:requestId/review',
+  requireAuth,
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const projectId = z.string().uuid().parse(req.params.id);
+      const requestId = z.string().uuid().parse(req.params.requestId);
+      const parsed = z
+        .object({
+          decision: z.enum(['APPROVE', 'REJECT']),
+          reviewNotes: z.string().trim().max(600).optional(),
+        })
+        .parse(req.body);
+
+      const changeRequest = await reviewProjectChangeRequest({
+        actorUserId: req.authUser!.id,
+        actorAssignments: req.authUser!.assignments,
+        projectId,
+        requestId,
+        decision: parsed.decision,
+        reviewNotes: parsed.reviewNotes,
+        ipAddress: getClientIp(req),
+      });
+      res.json({ changeRequest });
+    } catch (error) {
+      sendError(res, error, 'Could not review change request.');
+    }
+  }
+);
+
+apiRouter.post('/projects/:id/lifecycle-status', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const projectId = z.string().uuid().parse(req.params.id);
+    const parsed = z
+      .object({
+        status: z.enum(['IN_PROGRESS', 'COMPLETED']),
+        note: z.string().trim().max(400).optional(),
+      })
+      .parse(req.body);
+
+    const project = await updateProjectLifecycleStatus({
+      actorUserId: req.authUser!.id,
+      actorAssignments: req.authUser!.assignments,
+      projectId,
+      status: parsed.status,
+      note: parsed.note,
+      ipAddress: getClientIp(req),
+    });
+    res.json({ project });
+  } catch (error) {
+    sendError(res, error, 'Could not update project lifecycle status.');
+  }
+});
+
+apiRouter.post('/projects/:id/doubts', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const projectId = z.string().uuid().parse(req.params.id);
+    const parsed = z.object({ question: z.string().trim().min(5).max(1000) }).parse(req.body);
+    const doubt = await askProjectDoubt({
+      actorUserId: req.authUser!.id,
+      actorAssignments: req.authUser!.assignments,
+      projectId,
+      question: parsed.question,
+      ipAddress: getClientIp(req),
+    });
+    res.status(201).json({ doubt });
+  } catch (error) {
+    sendError(res, error, 'Could not submit project doubt.');
+  }
+});
+
+apiRouter.post(
+  '/projects/:id/doubts/:doubtId/answer',
+  requireAuth,
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const projectId = z.string().uuid().parse(req.params.id);
+      const doubtId = z.string().uuid().parse(req.params.doubtId);
+      const parsed = z.object({ answer: z.string().trim().min(3).max(1500) }).parse(req.body);
+      const doubt = await answerProjectDoubt({
+        actorUserId: req.authUser!.id,
+        actorAssignments: req.authUser!.assignments,
+        projectId,
+        doubtId,
+        answer: parsed.answer,
+        ipAddress: getClientIp(req),
+      });
+      res.json({ doubt });
+    } catch (error) {
+      sendError(res, error, 'Could not post answer to project doubt.');
+    }
+  }
+);
+
+const imageUploadPayloadSchema = z.object({
+  fileName: z.string().trim().min(1).max(160),
+  mimeType: z.enum(['image/jpeg', 'image/png', 'image/webp']),
+  base64Data: z.string().min(16).max(8_000_000),
+  caption: z.string().trim().max(240).nullable().optional(),
+});
+
+apiRouter.post('/projects/:id/field-events', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const projectId = z.string().uuid().parse(req.params.id);
+    const parsed = z
+      .object({
+        eventType: z.enum(['FIELD_VISIT', 'MAINTENANCE', 'DAMAGE_REPORT']),
+        title: z.string().trim().min(3).max(200),
+        notes: z.string().trim().min(5).max(2000),
+        severity: z.enum(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']).nullable().optional(),
+        locationNote: z.string().trim().max(240).nullable().optional(),
+        eventDate: z.string().trim().max(40).nullable().optional(),
+        photo: imageUploadPayloadSchema.nullable().optional(),
+      })
+      .parse(req.body);
+
+    const fieldEvent = await createProjectFieldEvent({
+      actorUserId: req.authUser!.id,
+      actorAssignments: req.authUser!.assignments,
+      projectId,
+      eventType: parsed.eventType,
+      title: parsed.title,
+      notes: parsed.notes,
+      severity: parsed.severity ?? null,
+      locationNote: parsed.locationNote ?? null,
+      eventDate: parsed.eventDate ?? null,
+      photo: parsed.photo ?? null,
+      ipAddress: getClientIp(req),
+    });
+    res.status(201).json({ fieldEvent });
+  } catch (error) {
+    sendError(res, error, 'Could not record field visit, maintenance, or damage report.');
+  }
+});
+
+apiRouter.patch(
+  '/projects/:id/field-events/:eventId',
+  requireAuth,
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const projectId = z.string().uuid().parse(req.params.id);
+      const eventId = z.string().uuid().parse(req.params.eventId);
+      const parsed = z
+        .object({
+          status: z.enum(['RECORDED', 'OPEN', 'IN_PROGRESS', 'RESOLVED']),
+        })
+        .parse(req.body);
+
+      const fieldEvent = await updateFieldEventStatus({
+        actorUserId: req.authUser!.id,
+        actorAssignments: req.authUser!.assignments,
+        projectId,
+        eventId,
+        status: parsed.status,
+        ipAddress: getClientIp(req),
+      });
+      res.json({ fieldEvent });
+    } catch (error) {
+      sendError(res, error, 'Could not update field event status.');
+    }
+  }
+);
+
+apiRouter.post('/projects/:id/attachments', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const projectId = z.string().uuid().parse(req.params.id);
+    const parsed = imageUploadPayloadSchema
+      .extend({
+        fieldEventId: z.string().uuid().nullable().optional(),
+      })
+      .parse(req.body);
+
+    const attachment = await uploadProjectImage({
+      actorUserId: req.authUser!.id,
+      actorAssignments: req.authUser!.assignments,
+      projectId,
+      fieldEventId: parsed.fieldEventId ?? null,
+      fileName: parsed.fileName,
+      mimeType: parsed.mimeType,
+      base64Data: parsed.base64Data,
+      caption: parsed.caption ?? null,
+      ipAddress: getClientIp(req),
+    });
+    res.status(201).json({ attachment });
+  } catch (error) {
+    sendError(res, error, 'Could not upload photo.');
+  }
+});
+
+apiRouter.get('/attachments/:id', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const attachmentId = z.string().uuid().parse(req.params.id);
+    const file = await getAuthorizedAttachmentFile({
+      actorAssignments: req.authUser!.assignments,
+      attachmentId,
+    });
+    res.setHeader('Content-Type', file.mimeType);
+    res.setHeader('Content-Disposition', `inline; filename="${file.fileName}"`);
+    res.send(file.buffer);
+  } catch (error) {
+    sendError(res, error, 'Could not retrieve attachment.');
   }
 });
 
@@ -418,6 +735,7 @@ apiRouter.post('/documents/generate', requireAuth, async (req: AuthRequest, res:
         format: z.enum(documentFormats).default('PDF'),
         language: languageSchema.optional(),
         projectId: z.string().uuid().nullable().optional(),
+        filters: projectFilterSchema.nullable().optional(),
         recipientAuthority: z.string().trim().max(200).nullable().optional(),
         customInstructions: z.string().trim().max(1000).nullable().optional(),
       })
@@ -431,6 +749,7 @@ apiRouter.post('/documents/generate', requireAuth, async (req: AuthRequest, res:
       format: parsed.format,
       language: parsed.language || req.authUser!.preferredLanguage,
       projectId: parsed.projectId ?? null,
+      filters: parsed.filters ?? null,
       recipientAuthority: parsed.recipientAuthority ?? null,
       customInstructions: parsed.customInstructions ?? null,
       ipAddress: getClientIp(req),
