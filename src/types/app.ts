@@ -259,6 +259,15 @@ export interface GeneratedDocumentDTO extends GeneratedDocumentSummaryDTO {
   createdAt: string;
 }
 
+export type GroundingMode = 'auto' | 'maps' | 'search';
+
+export interface GroundingSourceDTO {
+  type: 'maps' | 'web';
+  title: string;
+  uri: string;
+  snippets?: string[];
+}
+
 export interface ConversationMessageDTO {
   id: string;
   sender: 'USER' | 'ASSISTANT' | 'SYSTEM';
@@ -268,6 +277,8 @@ export interface ConversationMessageDTO {
     intent?: string;
     recommendedTab?: string | null;
     generatedDocument?: GeneratedDocumentSummaryDTO;
+    groundingMode?: GroundingMode;
+    groundingSources?: GroundingSourceDTO[];
     [key: string]: unknown;
   } | null;
   createdAt: string;

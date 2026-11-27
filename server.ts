@@ -1,9 +1,11 @@
 import 'dotenv/config';
 import express from 'express';
 import fs from 'fs';
+import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { createServer as createViteServer } from 'vite';
+import { attachLiveVoiceWebSocket } from './src/lib/ai/live-voice.ts';
 import { apiRouter } from './src/routes/api.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -52,7 +54,10 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  const httpServer = http.createServer(app);
+  attachLiveVoiceWebSocket(httpServer);
+
+  httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`GramaVoice server listening on http://0.0.0.0:${PORT}`);
   });
 }

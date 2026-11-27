@@ -31,6 +31,8 @@ import {
   documentFormats,
   documentTemplateKeys,
   isGeminiConfigured,
+  runMapsGroundedQuery,
+  runSearchGroundedQuery,
   synthesizeSpeechAudio,
   transcribeVoiceAudio,
 } from '../lib/ai/gemini-provider.ts';
@@ -777,6 +779,14 @@ apiRouter.post('/conversations/:id/messages', requireAuth, async (req: AuthReque
       .object({
         content: z.string().trim().min(1).max(2000),
         modality: z.enum(['TEXT', 'VOICE', 'LOCATION']).default('TEXT'),
+        groundingMode: z.enum(['auto', 'maps', 'search']).default('auto'),
+        userLocation: z
+          .object({
+            latitude: z.number().min(-90).max(90),
+            longitude: z.number().min(-180).max(180),
+          })
+          .nullable()
+          .optional(),
       })
       .parse(req.body);
 
@@ -788,11 +798,66 @@ apiRouter.post('/conversations/:id/messages', requireAuth, async (req: AuthReque
       conversationId,
       content: parsed.content,
       modality: parsed.modality,
+      groundingMode: parsed.groundingMode,
+      userLocation: parsed.userLocation ?? null,
       ipAddress: getClientIp(req),
     });
     res.json(result);
   } catch (error) {
     sendError(res, error, 'AI assistant could not process your message. Please try again.');
+  }
+});
+
+// Direct Google Maps & Google Search Grounding endpoints (e.g., verifying project addresses on Maps)
+apiRouter.post('/grounding/maps', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const parsed = z
+      .object({
+        query: z.string().trim().min(2).max(1000),
+        language: languageSchema.optional(),
+        scopeContext: z.string().trim().max(300).nullable().optional(),
+        userLocation: z
+          .object({
+            latitude: z.number().min(-90).max(90),
+            longitude: z.number().min(-180).max(180),
+          })
+          .nullable()
+          .optional(),
+      })
+      .parse(req.body);
+
+    const result = await runMapsGroundedQuery({
+      query: parsed.query,
+      preferredLanguage: parsed.language ?? req.authUser!.preferredLanguage,
+      conversationLanguage: parsed.language ?? req.authUser!.preferredLanguage,
+      scopeContext: parsed.scopeContext ?? null,
+      userLocation: parsed.userLocation ?? null,
+    });
+    res.json(result);
+  } catch (error) {
+    sendError(res, error, 'Could not verify location with Google Maps.');
+  }
+});
+
+apiRouter.post('/grounding/search', requireAuth, async (req: AuthRequest, res: Response) => {
+  try {
+    const parsed = z
+      .object({
+        query: z.string().trim().min(2).max(1000),
+        language: languageSchema.optional(),
+        scopeContext: z.string().trim().max(300).nullable().optional(),
+      })
+      .parse(req.body);
+
+    const result = await runSearchGroundedQuery({
+      query: parsed.query,
+      preferredLanguage: parsed.language ?? req.authUser!.preferredLanguage,
+      conversationLanguage: parsed.language ?? req.authUser!.preferredLanguage,
+      scopeContext: parsed.scopeContext ?? null,
+    });
+    res.json(result);
+  } catch (error) {
+    sendError(res, error, 'Could not retrieve Google Search grounded information.');
   }
 });
 

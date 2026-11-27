@@ -11,7 +11,10 @@ import {
 } from '../../db/schema.ts';
 import {
   type CompactProjectContext,
+  type GroundingSource,
   processUniversalAssistantTurn,
+  runMapsGroundedQuery,
+  runSearchGroundedQuery,
 } from '../../lib/ai/gemini-provider.ts';
 import { translateFieldsToAllLanguages } from '../../lib/ai/translation.service.ts';
 import {
@@ -154,6 +157,8 @@ export async function sendConversationMessage(params: {
   conversationId: string;
   content: string;
   modality: 'TEXT' | 'VOICE' | 'LOCATION';
+  groundingMode?: 'auto' | 'maps' | 'search';
+  userLocation?: { latitude: number; longitude: number } | null;
   ipAddress: string | null;
 }) {
   const [conv] = await db
@@ -260,6 +265,79 @@ export async function sendConversationMessage(params: {
     scopeUnit.hierarchy.provinceNameSi
   );
 
+  const groundingMode = params.groundingMode ?? 'auto';
+  const recentHistory = recentMsgs
+    .slice()
+    .reverse()
+    .map((m) => ({ sender: m.sender, content: m.content }));
+  const scopeContextStr = [
+    localizedVaddaram,
+    localizedDsDivision,
+    localizedDistrict,
+    localizedProvince,
+  ]
+    .filter(Boolean)
+    .join(', ') || scopeUnit.label;
+
+  if (groundingMode === 'maps' || groundingMode === 'search') {
+    const grounded =
+      groundingMode === 'maps'
+        ? await runMapsGroundedQuery({
+            query: params.content,
+            preferredLanguage: params.preferredLanguage,
+            conversationLanguage: (conv.detectedLanguage as LanguageCode) || params.preferredLanguage,
+            scopeContext: scopeContextStr,
+            recentMessages: recentHistory,
+            userLocation: params.userLocation ?? null,
+          })
+        : await runSearchGroundedQuery({
+            query: params.content,
+            preferredLanguage: params.preferredLanguage,
+            conversationLanguage: (conv.detectedLanguage as LanguageCode) || params.preferredLanguage,
+            scopeContext: scopeContextStr,
+            recentMessages: recentHistory,
+          });
+
+    const assistantMeta: Record<string, unknown> = {
+      intent: 'PROJECT_QA',
+      groundingMode,
+      groundingSources: grounded.sources as GroundingSource[],
+    };
+
+    const [assistantMessage] = await db
+      .insert(conversationMessages)
+      .values({
+        conversationId: conv.id,
+        sender: 'ASSISTANT',
+        modality: 'TEXT',
+        content: grounded.replyText,
+        extractedDelta: assistantMeta,
+      })
+      .returning();
+
+    await db
+      .update(conversations)
+      .set({
+        detectedLanguage: grounded.detectedLanguage,
+        updatedAt: new Date(),
+      })
+      .where(eq(conversations.id, conv.id));
+
+    return {
+      userMessage,
+      assistantMessage,
+      intent: 'PROJECT_QA' as const,
+      recommendedTab: null,
+      draftPayload: conv.draftPayload ?? {},
+      suggestedReplies: grounded.suggestedReplies,
+      readyForConfirmation: false,
+      detectedLanguage: grounded.detectedLanguage,
+      generatedDocument: null,
+      groundingMode,
+      groundingSources: grounded.sources,
+    };
+  }
+
   const aiResult = await processUniversalAssistantTurn({
     userMessage: params.content,
     preferredLanguage: params.preferredLanguage,
@@ -275,9 +353,7 @@ export async function sendConversationMessage(params: {
     },
     compactSummary: summaryRows[0]?.summaryText ?? '',
     currentDraft: conv.draftPayload ?? {},
-    recentMessages: recentMsgs
-      .reverse()
-      .map((m) => ({ sender: m.sender, content: m.content })),
+    recentMessages: recentHistory,
     scopedProjects: compactProjects,
     workspaceStats: {
       totalProjects: scopedProjects.length,
@@ -288,13 +364,120 @@ export async function sendConversationMessage(params: {
   });
 
   // Merge extracted proposal fields ONLY for users authorized to submit proposals
-  const mergedDraft: Record<string, unknown> = { ...(conv.draftPayload ?? {}) };
+  const prevDraft = (conv.draftPayload ?? {}) as Record<string, unknown>;
+  const mergedDraft: Record<string, unknown> = { ...prevDraft };
   if (canPropose && aiResult.intent === 'PROPOSAL_INTAKE') {
     for (const [k, v] of Object.entries(aiResult.extractedFields ?? {})) {
       if (v !== null && v !== undefined && v !== '') {
         mergedDraft[k] = v;
       }
     }
+  }
+
+  // Seamless behind-the-scenes Google Maps & Google Search enrichment
+  // Helps the user give richer, verified project details (real road/bridge names, nearby landmarks,
+  // and relevant Sri Lankan authority/technical guidance) without requiring manual mode switching.
+  const activeLang = aiResult.detectedLanguage || params.preferredLanguage;
+  const currentLocationStr = [
+    typeof mergedDraft.locationDescription === 'string' ? mergedDraft.locationDescription.trim() : '',
+    typeof mergedDraft.landmark === 'string' ? mergedDraft.landmark.trim() : '',
+  ]
+    .filter(Boolean)
+    .join(', ');
+  const prevVerifiedLocation =
+    typeof prevDraft._verifiedMapsLocation === 'string' ? prevDraft._verifiedMapsLocation : '';
+
+  const locationNewlyProvided =
+    canPropose &&
+    aiResult.intent === 'PROPOSAL_INTAKE' &&
+    currentLocationStr.length >= 4 &&
+    currentLocationStr !== prevVerifiedLocation;
+
+  const autoMapsQuery =
+    aiResult.enrichmentPlan?.mapsQuery ||
+    (locationNewlyProvided
+      ? `${currentLocationStr}, ${scopeContextStr}, Sri Lanka`
+      : null);
+  const autoSearchQuery = aiResult.enrichmentPlan?.searchQuery || null;
+
+  // Separate parallel API calls (googleMaps and googleSearch are never combined in one Gemini request)
+  const [mapsEnrichment, searchEnrichment] = await Promise.all([
+    autoMapsQuery
+      ? runMapsGroundedQuery({
+          query: autoMapsQuery,
+          preferredLanguage: params.preferredLanguage,
+          conversationLanguage: activeLang,
+          scopeContext: scopeContextStr,
+          userLocation: params.userLocation ?? null,
+          conciseEnrichment: true,
+        }).catch((err) => {
+          console.warn('Background Maps enrichment skipped:', err);
+          return null;
+        })
+      : Promise.resolve(null),
+    autoSearchQuery
+      ? runSearchGroundedQuery({
+          query: autoSearchQuery,
+          preferredLanguage: params.preferredLanguage,
+          conversationLanguage: activeLang,
+          scopeContext: scopeContextStr,
+          conciseEnrichment: true,
+        }).catch((err) => {
+          console.warn('Background Search enrichment skipped:', err);
+          return null;
+        })
+      : Promise.resolve(null),
+  ]);
+
+  const combinedSources: GroundingSource[] = [];
+  const seenSourceUris = new Set<string>();
+  const addSources = (list?: GroundingSource[]) => {
+    for (const s of list ?? []) {
+      if (s.uri && !seenSourceUris.has(s.uri)) {
+        seenSourceUris.add(s.uri);
+        combinedSources.push(s);
+      }
+    }
+  };
+  addSources(mapsEnrichment?.sources);
+  addSources(searchEnrichment?.sources);
+
+  let finalReplyText = aiResult.replyText;
+  const extraNotes: string[] = [];
+
+  if (mapsEnrichment && (mapsEnrichment.sources.length > 0 || mapsEnrichment.replyText.trim())) {
+    const mapsHeader =
+      activeLang === 'ta'
+        ? 'இடத் தகவல் (Google Maps):'
+        : activeLang === 'si'
+        ? 'ස්ථාන තොරතුරු (Google Maps):'
+        : 'Location context (Google Maps):';
+    if (mapsEnrichment.replyText.trim()) {
+      extraNotes.push(`${mapsHeader} ${mapsEnrichment.replyText.trim()}`);
+    }
+    if (canPropose && (aiResult.intent === 'PROPOSAL_INTAKE' || currentLocationStr)) {
+      mergedDraft._verifiedMapsLocation = currentLocationStr || autoMapsQuery;
+      mergedDraft._verifiedMapsSummary = mapsEnrichment.replyText.trim();
+      if (mapsEnrichment.sources.length > 0) {
+        mergedDraft._verifiedMapsSources = mapsEnrichment.sources.slice(0, 6);
+      }
+    }
+  }
+
+  if (searchEnrichment && (searchEnrichment.sources.length > 0 || searchEnrichment.replyText.trim())) {
+    const searchHeader =
+      activeLang === 'ta'
+        ? 'தொடர்புடைய தகவல்:'
+        : activeLang === 'si'
+        ? 'අදාළ තොරතුරු:'
+        : 'Helpful reference:';
+    if (searchEnrichment.replyText.trim()) {
+      extraNotes.push(`${searchHeader} ${searchEnrichment.replyText.trim()}`);
+    }
+  }
+
+  if (extraNotes.length > 0) {
+    finalReplyText = `${aiResult.replyText}\n\n${extraNotes.join('\n\n')}`;
   }
 
   // If intent is DOCUMENT_REQUEST, generate and persist the real versioned document immediately
@@ -324,6 +507,17 @@ export async function sendConversationMessage(params: {
   const assistantMeta: Record<string, unknown> = {
     intent: aiResult.intent,
     recommendedTab: aiResult.recommendedTab ?? null,
+    ...(combinedSources.length > 0
+      ? {
+          groundingMode:
+            mapsEnrichment?.sources.length && !searchEnrichment?.sources.length
+              ? 'maps'
+              : searchEnrichment?.sources.length && !mapsEnrichment?.sources.length
+              ? 'search'
+              : 'auto',
+          groundingSources: combinedSources,
+        }
+      : {}),
     ...(generatedDocument
       ? {
           generatedDocument: {
@@ -345,7 +539,7 @@ export async function sendConversationMessage(params: {
       conversationId: conv.id,
       sender: 'ASSISTANT',
       modality: 'TEXT',
-      content: aiResult.replyText,
+      content: finalReplyText,
       extractedDelta: assistantMeta,
     })
     .returning();
@@ -387,6 +581,7 @@ export async function sendConversationMessage(params: {
     readyForConfirmation: canPropose ? aiResult.readyForConfirmation : false,
     detectedLanguage: aiResult.detectedLanguage,
     generatedDocument,
+    groundingSources: combinedSources,
   };
 }
 
@@ -497,7 +692,14 @@ export async function confirmDraftAsProject(params: {
           typeof payload.affectedHouseholds === 'number' ? payload.affectedHouseholds : null,
         sourceLanguage,
         translations,
-        technicalAttributes: {},
+        technicalAttributes: {
+          ...(Array.isArray(payload._verifiedMapsSources) && payload._verifiedMapsSources.length > 0
+            ? { verifiedMapsSources: payload._verifiedMapsSources }
+            : {}),
+          ...(typeof payload._verifiedMapsSummary === 'string' && payload._verifiedMapsSummary.trim()
+            ? { verifiedMapsSummary: payload._verifiedMapsSummary.trim() }
+            : {}),
+        },
         status: 'SUBMITTED',
         submittedByUserId: params.userId,
         isDemo: false,

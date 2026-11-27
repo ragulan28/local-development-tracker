@@ -6,6 +6,7 @@ import {
   ClipboardCheck,
   Download,
   Edit3,
+  ExternalLink,
   FileSpreadsheet,
   FileText,
   Filter,
@@ -36,6 +37,7 @@ import {
 } from '../../lib/i18n.ts';
 import {
   DocumentFormat,
+  GroundingSourceDTO,
   LanguageCode,
   PotentialDuplicateDTO,
   ProjectChangeRequestDTO,
@@ -175,6 +177,83 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [photoCaption, setPhotoCaption] = useState('');
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
+
+  // Google Maps Grounding verification per project
+  const [mapsLookupLoadingId, setMapsLookupLoadingId] = useState<string | null>(null);
+  const [mapsLookupByProject, setMapsLookupByProject] = useState<
+    Record<string, { replyText: string; sources: GroundingSourceDTO[] }>
+  >({});
+
+  const handleVerifyLocationOnMaps = async (
+    p: ProjectDTO,
+    geo: {
+      vaddaramName: string;
+      dsDivisionName: string;
+      districtName: string;
+      provinceName: string;
+    }
+  ) => {
+    setMapsLookupLoadingId(p.id);
+    setBanner(null);
+    try {
+      const userLocation =
+        typeof navigator !== 'undefined' && navigator.geolocation
+          ? await new Promise<{ latitude: number; longitude: number } | null>((resolve) => {
+              navigator.geolocation.getCurrentPosition(
+                (pos) =>
+                  resolve({
+                    latitude: pos.coords.latitude,
+                    longitude: pos.coords.longitude,
+                  }),
+                () => resolve(null),
+                { timeout: 3000, maximumAge: 120_000 }
+              );
+            })
+          : null;
+
+      const addressQuery = [
+        p.title,
+        p.locationDescription,
+        p.landmark,
+        p.gsDivision ? `GS ${p.gsDivision}` : null,
+        geo.vaddaramName,
+        geo.dsDivisionName,
+        geo.districtName,
+        geo.provinceName,
+        'Sri Lanka',
+      ]
+        .filter(Boolean)
+        .join(', ');
+
+      const res = await apiFetch<{ replyText: string; sources: GroundingSourceDTO[] }>(
+        '/api/grounding/maps',
+        {
+          method: 'POST',
+          body: {
+            query: `Verify this location and nearby roads or landmarks on Google Maps: ${addressQuery}`,
+            language,
+            scopeContext: `${geo.vaddaramName}, ${geo.dsDivisionName}, ${geo.districtName}, ${geo.provinceName}`,
+            ...(userLocation ? { userLocation } : {}),
+          },
+        }
+      );
+
+      setMapsLookupByProject((prev) => ({
+        ...prev,
+        [p.id]: {
+          replyText: res.replyText,
+          sources: res.sources || [],
+        },
+      }));
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Could not verify location with Google Maps.',
+      });
+    } finally {
+      setMapsLookupLoadingId(null);
+    }
+  };
 
   // Dynamic filter option lists from authorized projects (preserving localized labels)
   const filterOptions = useMemo(() => {
@@ -1198,6 +1277,79 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                       <dd className="mt-0.5 font-medium text-slate-900">{provinceName}</dd>
                     </div>
                   </dl>
+
+                  {(() => {
+                    const savedSources = Array.isArray(p.technicalAttributes?.verifiedMapsSources)
+                      ? (p.technicalAttributes.verifiedMapsSources as GroundingSourceDTO[])
+                      : [];
+                    const savedSummary =
+                      typeof p.technicalAttributes?.verifiedMapsSummary === 'string'
+                        ? p.technicalAttributes.verifiedMapsSummary
+                        : '';
+                    const liveLookup = mapsLookupByProject[p.id];
+                    const activeSources = liveLookup ? liveLookup.sources : savedSources;
+                    const activeSummary = liveLookup ? liveLookup.replyText : savedSummary;
+
+                    return (
+                      <>
+                        {(activeSummary || activeSources.length > 0) ? (
+                          <div className="mt-2.5 space-y-1.5 border-t border-slate-200/70 pt-2.5 text-xs text-slate-700">
+                            {activeSummary && (
+                              <p className="whitespace-pre-wrap leading-relaxed">{activeSummary}</p>
+                            )}
+                            {activeSources.length > 0 && (
+                              <div className="flex flex-wrap gap-1.5 pt-0.5">
+                                {activeSources.map((src) => (
+                                  <a
+                                    key={src.uri}
+                                    href={src.uri}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-white px-2 py-1 text-[11px] font-medium text-rose-900 hover:bg-rose-50"
+                                  >
+                                    <MapPin className="h-3 w-3 shrink-0 text-rose-700" />
+                                    <span>{src.title}</span>
+                                    <ExternalLink className="h-3 w-3 shrink-0 opacity-70" />
+                                  </a>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="mt-2 border-t border-slate-200/70 pt-2">
+                            <button
+                              type="button"
+                              disabled={mapsLookupLoadingId === p.id}
+                              onClick={() =>
+                                void handleVerifyLocationOnMaps(p, {
+                                  vaddaramName,
+                                  dsDivisionName,
+                                  districtName,
+                                  provinceName,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 text-xs font-medium text-rose-800 hover:text-rose-950 hover:underline disabled:opacity-50"
+                            >
+                              <MapPin className="h-3.5 w-3.5" />
+                              <span>
+                                {mapsLookupLoadingId === p.id
+                                  ? language === 'ta'
+                                    ? 'இட விவரங்களைப் பெறுகிறது...'
+                                    : language === 'si'
+                                    ? 'ස්ථාන විස්තර ලබා ගනිමින්...'
+                                    : 'Loading map references...'
+                                  : language === 'ta'
+                                  ? 'Google Maps இட இணைப்புகளைக் காட்டு'
+                                  : language === 'si'
+                                  ? 'Google Maps ස්ථාන සබැඳි පෙන්වන්න'
+                                  : 'Show Google Maps references'}
+                              </span>
+                            </button>
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
                 </div>
 
                 {/* Pending Change Approval Requests Banner */}

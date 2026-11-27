@@ -131,6 +131,13 @@ export const universalAssistantOutputSchema = z.object({
     })
     .nullable()
     .optional(),
+  enrichmentPlan: z
+    .object({
+      mapsQuery: z.string().nullable().optional(),
+      searchQuery: z.string().nullable().optional(),
+    })
+    .nullable()
+    .optional(),
   readyForConfirmation: z.boolean().default(false),
   compactSummary: z.string().default(''),
 });
@@ -480,6 +487,16 @@ async function normalizeRawAssistantPayload(
     obj.documentRequest = dr;
   }
 
+  if (obj.enrichmentPlan && typeof obj.enrichmentPlan === 'object') {
+    const ep = obj.enrichmentPlan as Record<string, unknown>;
+    const mapsQuery = typeof ep.mapsQuery === 'string' && ep.mapsQuery.trim() ? ep.mapsQuery.trim() : null;
+    const searchQuery =
+      typeof ep.searchQuery === 'string' && ep.searchQuery.trim() ? ep.searchQuery.trim() : null;
+    obj.enrichmentPlan = mapsQuery || searchQuery ? { mapsQuery, searchQuery } : null;
+  } else {
+    obj.enrichmentPlan = null;
+  }
+
   obj.readyForConfirmation = Boolean(obj.readyForConfirmation);
   obj.compactSummary = typeof obj.compactSummary === 'string' ? obj.compactSummary : '';
   return obj;
@@ -644,7 +661,8 @@ export async function processUniversalAssistantTurn(
     '5. DOCUMENT_REQUEST: Whenever the user asks to prepare, filter-and-export, generate, or draft a proposal, funding request, letter to Divisional Secretary, Vaddara summary, divisional/consolidated plan, verified-projects report, or official letter, set intent="DOCUMENT_REQUEST" and populate documentRequest with templateKey, requested format (PDF, DOCX, XLSX, or CSV; default PDF if unstated, CSV when asked for CSV, XLSX for Excel/tables, DOCX for letters/editable proposals), language (en/ta/si), matching targetProjectId if referring to one project, and optional filters (status, category, priority, province, district, dsDivision, gsDivision, vaddaram, hasOpenDamage, hasPendingChange) whenever the user specifies filter conditions.',
     `6. PROPOSAL_INTAKE: Only collect proposal details if canSubmitNewProposal is true. Ask ONE simple question at a time. Never invent facts. For extractedFields.category, semantically select the best-fitting value strictly from: ${projectCategories.join(', ')} (use OTHER only when none fit). Collect the complete project address including street/location (locationDescription), GS Division (gsDivision — Grama Niladhari / Grama Sevaka division), and confirm Vaddaram, DS Division, District, and Province (preserving any location named by the user). DUPLICATE CHECK BEFORE CONFIRMATION: Always compare the proposed title, street/road/address, landmark, and GS division against scopedProjects — including paraphrased, abbreviated, or cross-language (Tamil/Sinhala/English) wording. If a similar project name or address already exists in scopedProjects and the user has NOT yet explicitly confirmed it is a separate project, cite the matching existing project (title, address, status), warn that it may be a duplicate, and ask the user whether it is the same project (which can be updated or logged with maintenance/doubts instead) or a distinct new project BEFORE setting readyForConfirmation=true. Set readyForConfirmation=true only when title, locationDescription, gsDivision, existingProblem, and proposedSolution are stated cleanly and clearly (without garbled proper nouns or unsupported scripts) and any potential duplicate has been clarified. If canSubmitNewProposal is false and the user asks to submit a new community proposal, politely explain that only Vaddara Sabai Board Members submit community proposals.`,
     '7. STRICT GOVERNANCE GUARDRAIL: Never verify a project, reject a project, approve a change request, appoint an official, change organizational roles, or submit a proposal without explicit human confirmation. Remind users that updating details on an existing project goes through Change Approval (in Projects / Verification), and completed projects support Field Visits, Maintenance, Damage Reports, Doubts Q&A, and Photo Uploads in the Projects tab.',
-    '8. Keep replyText clear, concise, grammatically polished, and accessible. Provide 2-4 short suggestedReplies in the same language. Keep compactSummary under 45 words.',
+    '8. SEAMLESS BEHIND-THE-SCENES ENRICHMENT (enrichmentPlan): You automatically use Google Maps and Google Search behind the scenes to help the user provide richer, more accurate project information — never ask the user to switch modes. Populate enrichmentPlan.mapsQuery whenever the user names a road, bridge, jetty, junction, street, culvert, village, school, hospital, temple, or specific Sri Lankan location (especially when new or updated in a proposal or location question, and not already verified in currentProposalDraft._verifiedMapsQuery) so the server can silently look up exact real place names, routes, and nearby public landmarks in Sri Lanka. Populate enrichmentPlan.searchQuery ONLY when up-to-date Sri Lankan government authority procedures, technical standards (RDA/NWSDB/CEB/Irrigation/Divisional Secretariat), circulars, or regional public context would directly help complete or clarify the project. Set both to null on simple confirmations, short code replies like "j42", or purely internal project-list queries.',
+    '9. Keep replyText clear, concise, grammatically polished, and accessible. Provide 2-4 short suggestedReplies in the same language. Keep compactSummary under 45 words.',
   ].join('\n');
 
   const compactContext = JSON.stringify({
@@ -723,6 +741,14 @@ export async function processUniversalAssistantTurn(
               hasPendingChange: { type: Type.BOOLEAN, nullable: true },
             },
           },
+        },
+      },
+      enrichmentPlan: {
+        type: Type.OBJECT,
+        nullable: true,
+        properties: {
+          mapsQuery: { type: Type.STRING, nullable: true },
+          searchQuery: { type: Type.STRING, nullable: true },
         },
       },
       readyForConfirmation: { type: Type.BOOLEAN },
@@ -1228,3 +1254,273 @@ export async function detectSemanticDuplicateProjects(params: {
     return [];
   }
 }
+
+export interface GroundingSource {
+  type: 'maps' | 'web';
+  title: string;
+  uri: string;
+  snippets?: string[];
+}
+
+export interface GroundingQueryResult {
+  replyText: string;
+  sources: GroundingSource[];
+  detectedLanguage: LanguageCode;
+  suggestedReplies: string[];
+}
+
+function extractGroundingSources(
+  response: unknown,
+  preferredType: 'maps' | 'web'
+): GroundingSource[] {
+  const candidates = (
+    response as {
+      candidates?: Array<{
+        groundingMetadata?: {
+          groundingChunks?: Array<{
+            maps?: {
+              uri?: string;
+              title?: string;
+              placeAnswerSources?: {
+                reviewSnippets?: Array<{
+                  content?: string;
+                  text?: string;
+                  uri?: string;
+                }>;
+              };
+            };
+            web?: {
+              uri?: string;
+              title?: string;
+            };
+          }>;
+        };
+      }>;
+    }
+  )?.candidates;
+
+  const chunks = candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
+  const sources: GroundingSource[] = [];
+  const seenUris = new Set<string>();
+
+  for (const chunk of chunks) {
+    if (chunk.maps?.uri && !seenUris.has(chunk.maps.uri)) {
+      seenUris.add(chunk.maps.uri);
+      const reviewSnippets = (chunk.maps.placeAnswerSources?.reviewSnippets ?? [])
+        .map((s) => (s.content || s.text || '').trim())
+        .filter(Boolean)
+        .slice(0, 2);
+      sources.push({
+        type: 'maps',
+        title: (chunk.maps.title || 'Google Maps Place').trim(),
+        uri: chunk.maps.uri,
+        ...(reviewSnippets.length > 0 ? { snippets: reviewSnippets } : {}),
+      });
+    } else if (chunk.web?.uri && !seenUris.has(chunk.web.uri)) {
+      seenUris.add(chunk.web.uri);
+      sources.push({
+        type: 'web',
+        title: (chunk.web.title || chunk.web.uri).trim(),
+        uri: chunk.web.uri,
+      });
+    }
+  }
+
+  // Keep matching type first if both appear
+  sources.sort((a, b) => (a.type === preferredType ? -1 : b.type === preferredType ? 1 : 0));
+  return sources;
+}
+
+/**
+ * Google Maps Grounding using gemini-4-hydrogen with the googleMaps tool.
+ * Strictly omits responseMimeType/responseSchema per Gemini Maps Grounding rules
+ * and always returns extracted Google Maps place URIs & review snippets.
+ */
+export async function runMapsGroundedQuery(params: {
+  query: string;
+  preferredLanguage: LanguageCode;
+  conversationLanguage?: LanguageCode;
+  scopeContext?: string | null;
+  recentMessages?: Array<{ sender: string; content: string }>;
+  userLocation?: { latitude: number; longitude: number } | null;
+  conciseEnrichment?: boolean;
+}): Promise<GroundingQueryResult> {
+  const aiClient = getAiClient();
+  if (!aiClient) {
+    throw Object.assign(
+      new Error('AI Maps Grounding is not configured on the server. Please check GEMINI_API_KEY in Settings > Secrets.'),
+      { statusCode: 503 }
+    );
+  }
+
+  const baseLang = params.conversationLanguage ?? params.preferredLanguage;
+  const activeLanguage = params.conciseEnrichment
+    ? baseLang
+    : detectExplicitLanguageSwitch(params.query, baseLang) ?? baseLang;
+  const langLabel =
+    activeLanguage === 'ta'
+      ? 'Sri Lankan Tamil (தமிழ்)'
+      : activeLanguage === 'si'
+      ? 'Sinhala (සිංහල)'
+      : 'English';
+
+  const systemInstruction = [
+    'You are GramaVoice, a Sri Lankan grassroots community development assistant grounded in live Google Maps data.',
+    `STRICT 3-LANGUAGE ONLY POLICY: Respond strictly in ${langLabel} (${activeLanguage}). NEVER use Hindi/Devanagari or any language outside English, Sri Lankan Tamil, and Sinhala.`,
+    params.scopeContext
+      ? `USER GEOGRAPHIC SCOPE IN SRI LANKA: ${params.scopeContext}.`
+      : 'GEOGRAPHIC FOCUS: Sri Lanka.',
+    params.conciseEnrichment
+      ? 'You are providing a brief behind-the-scenes location note (maximum 2 concise sentences, plain text, no greetings) to help enrich a Sri Lankan community development proposal with verified road/bridge/place details and 1-3 nearby public landmarks (schools, temples, clinics, junctions, or jetties) from Google Maps. Never invent unverified details.'
+      : 'Use Google Maps grounding to verify real roads, bridges, junctions, jetties, landmarks, schools, hospitals, public facilities, and administrative areas in Sri Lanka. Provide concise, accurate, helpful location details without inventing unverified facts.',
+  ].join('\n');
+
+  const historyText = params.conciseEnrichment
+    ? ''
+    : (params.recentMessages ?? [])
+        .slice(-4)
+        .map((m) => `${m.sender}: ${m.content}`)
+        .join('\n');
+
+  const prompt = historyText
+    ? `Recent conversation context:\n${historyText}\n\nLocation / Maps query:\n${params.query}`
+    : params.query;
+
+  const config: Record<string, unknown> = {
+    systemInstruction,
+    tools: [{ googleMaps: {} }],
+    thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+  };
+
+  if (
+    params.userLocation &&
+    Number.isFinite(params.userLocation.latitude) &&
+    Number.isFinite(params.userLocation.longitude)
+  ) {
+    config.toolConfig = {
+      retrievalConfig: {
+        latLng: {
+          latitude: params.userLocation.latitude,
+          longitude: params.userLocation.longitude,
+        },
+      },
+    };
+  }
+
+  const response = await aiClient.models.generateContent({
+    model: ASSISTANT_MODEL,
+    contents: prompt,
+    config,
+  });
+
+  const replyText = stripUnsupportedScripts((response.text ?? '').trim()) ||
+    (activeLanguage === 'ta'
+      ? 'Google Maps தகவல்கள் பெறப்பட்டன. கீழே உள்ள இணைப்புகளைப் பார்க்கவும்.'
+      : activeLanguage === 'si'
+      ? 'Google Maps තොරතුරු ලබා ගන්නා ලදී. පහත සබැඳි පරීක්ෂා කරන්න.'
+      : 'Google Maps details retrieved. Please review the place links below.');
+
+  const sources = extractGroundingSources(response, 'maps');
+
+  const suggestedReplies =
+    activeLanguage === 'ta'
+      ? ['இந்த இடத்திற்கு புதிய திட்ட முன்மொழிவைத் தொடங்கு', 'அருகிலுள்ள முக்கிய அடையாளங்களைக் காட்டு']
+      : activeLanguage === 'si'
+      ? ['මෙම ස්ථානය සඳහා නව යෝජනාවක් අරඹන්න', 'ආසන්න ප්‍රධාන සලකුණු පෙන්වන්න']
+      : ['Start a new proposal for this location', 'Show nearby landmarks and public facilities'];
+
+  return {
+    replyText,
+    sources,
+    detectedLanguage: activeLanguage,
+    suggestedReplies,
+  };
+}
+
+/**
+ * Google Search Grounding using gemini-4-hydrogen with the googleSearch tool.
+ * Retrieves up-to-date web information and always returns clickable web citations.
+ */
+export async function runSearchGroundedQuery(params: {
+  query: string;
+  preferredLanguage: LanguageCode;
+  conversationLanguage?: LanguageCode;
+  scopeContext?: string | null;
+  recentMessages?: Array<{ sender: string; content: string }>;
+  conciseEnrichment?: boolean;
+}): Promise<GroundingQueryResult> {
+  const aiClient = getAiClient();
+  if (!aiClient) {
+    throw Object.assign(
+      new Error('AI Search Grounding is not configured on the server. Please check GEMINI_API_KEY in Settings > Secrets.'),
+      { statusCode: 503 }
+    );
+  }
+
+  const baseLang = params.conversationLanguage ?? params.preferredLanguage;
+  const activeLanguage = params.conciseEnrichment
+    ? baseLang
+    : detectExplicitLanguageSwitch(params.query, baseLang) ?? baseLang;
+  const langLabel =
+    activeLanguage === 'ta'
+      ? 'Sri Lankan Tamil (தமிழ்)'
+      : activeLanguage === 'si'
+      ? 'Sinhala (සිංහල)'
+      : 'English';
+
+  const systemInstruction = [
+    'You are GramaVoice, a Sri Lankan grassroots community development assistant grounded in live Google Search.',
+    `STRICT 3-LANGUAGE ONLY POLICY: Respond strictly in ${langLabel} (${activeLanguage}). NEVER use Hindi/Devanagari or any language outside English, Sri Lankan Tamil, and Sinhala.`,
+    params.scopeContext
+      ? `USER GEOGRAPHIC SCOPE IN SRI LANKA: ${params.scopeContext}.`
+      : 'GEOGRAPHIC FOCUS: Sri Lanka.',
+    params.conciseEnrichment
+      ? 'You are providing a brief behind-the-scenes reference note (maximum 2 concise sentences, plain text, no greetings) with up-to-date Sri Lankan authority, procedural, or technical context that directly helps strengthen a community development proposal or answer a project question.'
+      : 'Use Google Search to find up-to-date, accurate information relevant to Sri Lankan public infrastructure, government circulars, Divisional Secretariat procedures, RDA/NWSDB/CEB standards, local district updates, or community development needs. Summarize clearly and concisely.',
+  ].join('\n');
+
+  const historyText = params.conciseEnrichment
+    ? ''
+    : (params.recentMessages ?? [])
+        .slice(-4)
+        .map((m) => `${m.sender}: ${m.content}`)
+        .join('\n');
+
+  const prompt = historyText
+    ? `Recent conversation context:\n${historyText}\n\nWeb search query:\n${params.query}`
+    : params.query;
+
+  const response = await aiClient.models.generateContent({
+    model: ASSISTANT_MODEL,
+    contents: prompt,
+    config: {
+      systemInstruction,
+      tools: [{ googleSearch: {} }],
+      thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+    },
+  });
+
+  const replyText = stripUnsupportedScripts((response.text ?? '').trim()) ||
+    (activeLanguage === 'ta'
+      ? 'Google தேடல் தகவல்கள் பெறப்பட்டன. கீழே உள்ள ஆதாரங்களைப் பார்க்கவும்.'
+      : activeLanguage === 'si'
+      ? 'Google සෙවුම් තොරතුරු ලබා ගන්නා ලදී. පහත මූලාශ්‍ර පරීක්ෂා කරන්න.'
+      : 'Web search results retrieved. Please review the sources below.');
+
+  const sources = extractGroundingSources(response, 'web');
+
+  const suggestedReplies =
+    activeLanguage === 'ta'
+      ? ['இதைப் பயன்படுத்தி புதிய முன்மொழிவைத் தயாரி', 'எனது வட்டார திட்டங்களுடன் ஒப்பிடு']
+      : activeLanguage === 'si'
+      ? ['මෙය භාවිතයෙන් නව යෝජනාවක් සකස් කරන්න', 'මගේ වට්ටාරමේ ව්‍යාපෘති සමඟ සසඳන්න']
+      : ['Use this to draft a new proposal', 'Compare with projects in my scope'];
+
+  return {
+    replyText,
+    sources,
+    detectedLanguage: activeLanguage,
+    suggestedReplies,
+  };
+}
+

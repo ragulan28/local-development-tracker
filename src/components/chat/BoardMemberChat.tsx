@@ -2,13 +2,16 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   ArrowUpRight,
+  AudioLines,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Download,
+  ExternalLink,
   FileSpreadsheet,
   FileText,
   FolderKanban,
+  Globe,
   MapPin,
   MessageSquare,
   Mic,
@@ -33,12 +36,14 @@ import {
   DocumentFormat,
   DocumentTemplateKey,
   GeneratedDocumentDTO,
+  GroundingSourceDTO,
   LanguageCode,
   PotentialDuplicateDTO,
   ProjectDTO,
   UserProfileDTO,
 } from '../../types/app.ts';
 import { DocumentPreviewModal } from '../documents/DocumentPreviewModal.tsx';
+import { LiveVoicePanel } from './LiveVoicePanel.tsx';
 
 interface BoardMemberChatProps {
   user: UserProfileDTO;
@@ -126,6 +131,7 @@ export const BoardMemberChat: React.FC<BoardMemberChatProps> = ({
   const [speakingMessageId, setSpeakingMessageId] = useState<string | null>(null);
   const [loadingTtsId, setLoadingTtsId] = useState<string | null>(null);
   const [geminiVoiceEnabled, setGeminiVoiceEnabled] = useState(false);
+  const [liveVoiceOpen, setLiveVoiceOpen] = useState(false);
 
   // Side panel state
   const [sideTab, setSideTab] = useState<SidePanelTab>('documents');
@@ -379,7 +385,39 @@ export const BoardMemberChat: React.FC<BoardMemberChatProps> = ({
     }
   };
 
-  const handleSend = async (textToSend?: string, modality: 'TEXT' | 'VOICE' | 'LOCATION' = 'TEXT') => {
+  const getSilentBrowserLocation = async (): Promise<{
+    latitude: number;
+    longitude: number;
+  } | null> => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) return null;
+    try {
+      if (navigator.permissions?.query) {
+        const perm = await navigator.permissions.query({ name: 'geolocation' as PermissionName });
+        if (perm.state !== 'granted') return null;
+      } else {
+        return null;
+      }
+    } catch {
+      return null;
+    }
+    return await new Promise((resolve) => {
+      navigator.geolocation.getCurrentPosition(
+        (pos) =>
+          resolve({
+            latitude: pos.coords.latitude,
+            longitude: pos.coords.longitude,
+          }),
+        () => resolve(null),
+        { timeout: 2500, maximumAge: 180_000 }
+      );
+    });
+  };
+
+  const handleSend = async (
+    textToSend?: string,
+    modality: 'TEXT' | 'VOICE' | 'LOCATION' = 'TEXT',
+    explicitLocation?: { latitude: number; longitude: number } | null
+  ) => {
     const content = (textToSend ?? input).trim();
     if (!content || !active || sending) return;
 
@@ -389,6 +427,7 @@ export const BoardMemberChat: React.FC<BoardMemberChatProps> = ({
     if (!textToSend) setInput('');
 
     try {
+      const userLocation = explicitLocation ?? (await getSilentBrowserLocation());
       const res = await apiFetch<{
         userMessage: ActiveConversationDTO['messages'][number];
         assistantMessage: ActiveConversationDTO['messages'][number];
@@ -399,7 +438,12 @@ export const BoardMemberChat: React.FC<BoardMemberChatProps> = ({
         generatedDocument?: GeneratedDocumentDTO | null;
       }>(`/api/conversations/${active.conversation.id}/messages`, {
         method: 'POST',
-        body: { content, modality },
+        body: {
+          content,
+          modality,
+          groundingMode: 'auto',
+          ...(userLocation ? { userLocation } : {}),
+        },
       });
 
       setActive((prev) =>
@@ -731,7 +775,10 @@ export const BoardMemberChat: React.FC<BoardMemberChatProps> = ({
       (pos) => {
         const lat = pos.coords.latitude.toFixed(5);
         const lng = pos.coords.longitude.toFixed(5);
-        handleSend(`Shared GPS coordinates: ${lat}, ${lng}`, 'LOCATION');
+        void handleSend(`Shared GPS coordinates: ${lat}, ${lng}`, 'LOCATION', {
+          latitude: pos.coords.latitude,
+          longitude: pos.coords.longitude,
+        });
       },
       () => {
         setError('Unable to access GPS location. You can type the street name or landmark instead.');
@@ -788,8 +835,11 @@ export const BoardMemberChat: React.FC<BoardMemberChatProps> = ({
 
   const draft = active?.conversation.draftPayload ?? {};
   const draftEntries = Object.entries(draft).filter(
-    ([, val]) => val !== null && val !== undefined && val !== ''
+    ([key, val]) => !key.startsWith('_') && val !== null && val !== undefined && val !== ''
   );
+  const draftVerifiedPlaces = Array.isArray(draft._verifiedMapsSources)
+    ? (draft._verifiedMapsSources as GroundingSourceDTO[])
+    : [];
   const canConfirmManually =
     Boolean(draft.title) &&
     Boolean(draft.locationDescription) &&
@@ -816,7 +866,7 @@ export const BoardMemberChat: React.FC<BoardMemberChatProps> = ({
                 {primaryRoleLabel} · {scopeLabel}
               </p>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => setShowDocPanel((v) => !v)}
@@ -1061,6 +1111,78 @@ export const BoardMemberChat: React.FC<BoardMemberChatProps> = ({
                       </div>
                     )}
 
+                    {/* Seamless Verified Place & Reference Links from behind-the-scenes Maps/Search grounding */}
+                    {!isUser &&
+                      Array.isArray(msg.extractedDelta?.groundingSources) &&
+                      msg.extractedDelta.groundingSources.length > 0 && (() => {
+                        const sources = msg.extractedDelta.groundingSources as GroundingSourceDTO[];
+                        const hasMaps = sources.some((s) => s.type === 'maps');
+                        const hasWeb = sources.some((s) => s.type === 'web');
+                        const heading =
+                          hasMaps && hasWeb
+                            ? language === 'ta'
+                              ? 'சரிபார்க்கப்பட்ட இடங்கள் & ஆதாரங்கள்'
+                              : language === 'si'
+                              ? 'තහවුරු කළ ස්ථාන සහ මූලාශ්‍ර'
+                              : 'Verified Places & References'
+                            : hasMaps
+                            ? language === 'ta'
+                              ? 'Google Maps இட இணைப்புகள்'
+                              : language === 'si'
+                              ? 'Google Maps ස්ථාන සබැඳි'
+                              : 'Google Maps Verified Places'
+                            : language === 'ta'
+                            ? 'தொடர்புடைய இணைய ஆதாரங்கள்'
+                            : language === 'si'
+                            ? 'අදාළ වෙබ් මූලාශ්‍ර'
+                            : 'Reference Sources';
+
+                        return (
+                          <div className="mt-3 space-y-2 rounded-lg border border-slate-200 bg-white p-3 text-xs">
+                            <div className="flex items-center gap-1.5 font-semibold text-slate-700">
+                              {hasMaps ? (
+                                <MapPin className="h-3.5 w-3.5 text-rose-700" />
+                              ) : (
+                                <Globe className="h-3.5 w-3.5 text-sky-700" />
+                              )}
+                              <span>{heading}</span>
+                            </div>
+                            <ul className="space-y-1.5">
+                              {sources.map((src) => (
+                                <li
+                                  key={src.uri}
+                                  className="rounded-md border border-slate-100 bg-slate-50/70 px-2.5 py-1.5"
+                                >
+                                  <a
+                                    href={src.uri}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1.5 font-medium text-rose-800 hover:text-rose-950 hover:underline"
+                                  >
+                                    {src.type === 'maps' ? (
+                                      <MapPin className="h-3 w-3 shrink-0" />
+                                    ) : (
+                                      <Globe className="h-3 w-3 shrink-0" />
+                                    )}
+                                    <span>{src.title}</span>
+                                    <ExternalLink className="h-3 w-3 shrink-0 opacity-70" />
+                                  </a>
+                                  {src.snippets && src.snippets.length > 0 && (
+                                    <div className="mt-1 space-y-0.5 pl-4 text-[11px] text-slate-600">
+                                      {src.snippets.map((sn, i) => (
+                                        <p key={i} className="italic">
+                                          “{sn}”
+                                        </p>
+                                      ))}
+                                    </div>
+                                  )}
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        );
+                      })()}
+
                     {/* Optional direct navigation link when AI guides user to an authorized governance screen */}
                     {!isUser && canOpenRecTab && recTab !== 'chat' && (
                       <div className="mt-2.5">
@@ -1164,7 +1286,7 @@ export const BoardMemberChat: React.FC<BoardMemberChatProps> = ({
             </div>
           )}
 
-          {/* Composer */}
+          {/* Unified Composer (Voice, Live Conversation, GPS Location, Text) */}
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -1194,8 +1316,35 @@ export const BoardMemberChat: React.FC<BoardMemberChatProps> = ({
 
             <button
               type="button"
+              onClick={() => {
+                stopAllPlayback();
+                setLiveVoiceOpen(true);
+              }}
+              disabled={sending}
+              aria-label={
+                language === 'ta'
+                  ? 'நேரடி குரல் உரையாடல்'
+                  : language === 'si'
+                  ? 'සජීවී හඬ සංවාදය'
+                  : 'Live voice conversation'
+              }
+              title={
+                language === 'ta'
+                  ? 'இயல்பான குரல் உரையாடல் மூலம் திட்ட விவரங்களைச் சொல்லுங்கள்'
+                  : language === 'si'
+                  ? 'සජීවී හඬ සංවාදයෙන් ව්‍යාපෘති විස්තර කියන්න'
+                  : 'Speak naturally in real time to fill project details'
+              }
+              className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-slate-300 bg-white text-emerald-700 transition-colors hover:border-emerald-300 hover:bg-emerald-50 disabled:opacity-50"
+            >
+              <AudioLines className="h-5 w-5" />
+            </button>
+
+            <button
+              type="button"
               onClick={handleShareLocation}
               aria-label={t.chat.shareLocation}
+              title={t.chat.shareLocation}
               className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-600 transition-colors hover:bg-slate-50"
             >
               <MapPin className="h-5 w-5" />
@@ -1493,6 +1642,34 @@ export const BoardMemberChat: React.FC<BoardMemberChatProps> = ({
                         </dd>
                       </div>
                     </dl>
+                    {draftVerifiedPlaces.length > 0 && (
+                      <div className="mt-2.5 border-t border-slate-200/80 pt-2">
+                        <div className="mb-1.5 flex items-center gap-1 text-[11px] font-semibold text-slate-600">
+                          <MapPin className="h-3 w-3 text-rose-700" />
+                          <span>
+                            {language === 'ta'
+                              ? 'Google Maps இட இணைப்புகள்'
+                              : language === 'si'
+                              ? 'Google Maps ස්ථාන සබැඳි'
+                              : 'Verified Map References'}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {draftVerifiedPlaces.slice(0, 4).map((src) => (
+                            <a
+                              key={src.uri}
+                              href={src.uri}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 rounded border border-rose-200 bg-white px-2 py-0.5 text-[11px] font-medium text-rose-900 hover:bg-rose-50"
+                            >
+                              <span>{src.title}</span>
+                              <ExternalLink className="h-2.5 w-2.5 opacity-70" />
+                            </a>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -1622,6 +1799,18 @@ export const BoardMemberChat: React.FC<BoardMemberChatProps> = ({
           onRevised={(revisedDoc) => {
             setDocuments((prev) => [revisedDoc, ...prev]);
             setPreviewDoc(revisedDoc);
+          }}
+        />
+      )}
+
+      {liveVoiceOpen && (
+        <LiveVoicePanel
+          language={active?.conversation.detectedLanguage || language}
+          scopeLabel={scopeLabel}
+          currentDraft={draft}
+          onClose={() => setLiveVoiceOpen(false)}
+          onSendTranscriptToChat={(summaryText) => {
+            void handleSend(summaryText, 'VOICE');
           }}
         />
       )}
