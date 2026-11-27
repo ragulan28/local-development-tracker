@@ -263,6 +263,7 @@ export async function sendConversationMessage(params: {
   const aiResult = await processUniversalAssistantTurn({
     userMessage: params.content,
     preferredLanguage: params.preferredLanguage,
+    conversationLanguage: (conv.detectedLanguage as LanguageCode) || params.preferredLanguage,
     userRoles: params.assignments.map((a) => a.roleCode),
     canSubmitNewProposal: canPropose,
     scopeLabel: localizedVaddaram || localizedDsDivision || localizedDistrict || scopeUnit.label,

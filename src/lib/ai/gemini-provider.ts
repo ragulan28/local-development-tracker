@@ -68,15 +68,24 @@ export type DocumentTemplateKey = (typeof documentTemplateKeys)[number];
 export const documentFormats = ['PDF', 'DOCX', 'XLSX', 'CSV'] as const;
 export type DocumentFormat = (typeof documentFormats)[number];
 
+export const recommendedTabs = [
+  'dashboard',
+  'projects',
+  'verification',
+  'users',
+  'hierarchy',
+  'audit',
+  'plans',
+  'consolidation',
+  'reports',
+] as const;
+
 export const universalAssistantOutputSchema = z.object({
   detectedLanguage: z.enum(['en', 'ta', 'si']),
   intent: z.enum(['PROPOSAL_INTAKE', 'PROJECT_QA', 'DOCUMENT_REQUEST', 'WORKFLOW_GUIDANCE']),
   replyText: z.string().min(1),
   suggestedReplies: z.array(z.string()).max(4).default([]),
-  recommendedTab: z
-    .enum(['dashboard', 'projects', 'verification', 'users', 'hierarchy', 'audit', 'plans', 'consolidation', 'reports'])
-    .nullable()
-    .optional(),
+  recommendedTab: z.enum(recommendedTabs).nullable().optional(),
   extractedFields: z
     .object({
       title: z.string().nullable().optional(),
@@ -159,6 +168,7 @@ export interface CompactProjectContext {
 export interface UniversalAssistantInput {
   userMessage: string;
   preferredLanguage: LanguageCode;
+  conversationLanguage?: LanguageCode;
   userRoles: RoleCode[];
   canSubmitNewProposal: boolean;
   scopeLabel: string;
@@ -265,141 +275,214 @@ export function tryDeterministicGreeting(
   };
 }
 
+const validProjectCategorySet = new Set<string>(projectCategories);
+const validRecommendedTabSet = new Set<string>(recommendedTabs);
+const validPrioritySet = new Set<string>(['URGENT', 'HIGH', 'MEDIUM', 'LOW']);
+const validTemplateKeySet = new Set<string>(documentTemplateKeys);
+const validFormatSet = new Set<string>(documentFormats);
+const validLanguageSet = new Set<string>(['en', 'ta', 'si']);
+
+function detectExplicitLanguageSwitch(
+  text: string,
+  currentConversationLang: LanguageCode
+): LanguageCode | null {
+  if (/[\u0B80-\u0BFF]/.test(text)) return 'ta';
+  if (/[\u0D80-\u0DFF]/.test(text)) return 'si';
+
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+
+  // Explicit request to switch to English
+  if (/\benglish\b/i.test(trimmed)) return 'en';
+
+  // Strip alphanumeric administrative codes (e.g. j42, J/42, 472C, GS 108),
+  // numbers/measurements, and language-neutral short tokens.
+  const withoutCodes = trimmed
+    .replace(/\b(?:gs|gn|ds)\b/gi, ' ')
+    .replace(/\b[A-Za-z]{1,3}\s*[-/]?\s*\d{1,4}[A-Za-z]?\b/g, ' ')
+    .replace(/\b\d+(?:\.\d+)?\s*(?:km|m|ft|lkr|rs|%)?\b/gi, ' ')
+    .replace(/\b(?:ok|okay|yes|no|na|pdf|docx|xlsx|csv)\b/gi, ' ');
+
+  const latinWords = withoutCodes.match(/[A-Za-z]{2,}/g) ?? [];
+
+  // In an ongoing Tamil or Sinhala conversation, short Latin codes or 1-2 word
+  // proper nouns (e.g. "j42", "J/42 Karainagar") must NEVER switch the chat to English.
+  if (currentConversationLang === 'ta' || currentConversationLang === 'si') {
+    return latinWords.length >= 3 ? 'en' : null;
+  }
+
+  return latinWords.length >= 1 ? 'en' : null;
+}
+
 /**
- * Token-optimized, role-aware Gemini assistant supporting:
- * 1. PROPOSAL_INTAKE (Board Member / Vaddara President only)
- * 2. PROJECT_QA (Strictly grounded in authorized scopedProjects)
- * 3. DOCUMENT_REQUEST (PDF / DOCX / XLSX in Tamil, Sinhala, or English)
- * 4. WORKFLOW_GUIDANCE (Role-specific guidance; AI NEVER executes formal governance decisions)
+ * AI-powered project category normalizer.
+ * Fast-paths exact canonical category codes and uses Gemini semantic classification
+ * for any unforeseen, future, free-text, or multilingual (Tamil/Sinhala/English) category values.
  */
-function runGroundedAssistantFallback(
-  input: UniversalAssistantInput
-): UniversalAssistantTurnResult {
-  const lower = input.userMessage.toLowerCase();
-  const lang = input.preferredLanguage;
+export async function normalizeProjectCategoryWithAI(
+  raw: unknown,
+  context?: {
+    title?: string | null;
+    projectType?: string | null;
+    existingProblem?: string | null;
+    proposedSolution?: string | null;
+  }
+): Promise<(typeof projectCategories)[number] | null> {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
 
-  // Detect explicit document requests (PDF / DOCX / XLSX / CSV)
-  const wantsDoc =
-    /(document|report|letter|pdf|docx|word|xlsx|excel|csv|spreadsheet|export|proposal doc|funding request|plan summary|ஆவணம்|அறிக்கை|கடிதம்|ලේඛන|වාර්තාව|ලිපිය)/.test(
-      lower
-    );
+  const canonicalAttempt = trimmed.toUpperCase().replace(/[\s\-/]+/g, '_');
+  if (validProjectCategorySet.has(canonicalAttempt)) {
+    return canonicalAttempt as (typeof projectCategories)[number];
+  }
 
-  if (wantsDoc) {
-    const format: DocumentFormat = /\bcsv\b/.test(lower)
-      ? 'CSV'
-      : /(xlsx|excel|spreadsheet|sheet|table)/.test(lower)
-      ? 'XLSX'
-      : /(docx|word|editable)/.test(lower)
-      ? 'DOCX'
-      : 'PDF';
+  const aiClient = getAiClient();
+  if (!aiClient) {
+    return 'OTHER';
+  }
 
-    const templateKey: DocumentTemplateKey = /funding|grant|நிதி|අරමුදල්/.test(lower)
-      ? 'FUNDING_REQUEST'
-      : /divisional secretary|secretary|பிரதேச செயலாளர்|ප්‍රාදේශීය ලේකම්/.test(lower)
-      ? 'DIVISIONAL_SECRETARY_LETTER'
-      : /verified|உறுதிப்படுத்தப்பட்ட|තහවුරු/.test(lower)
-      ? 'VERIFIED_PROJECTS_REPORT'
-      : /divisional plan|consolidated|plan|ஒருங்கிணைந்த|සැලැස්ම/.test(lower)
-      ? 'DIVISIONAL_PLAN'
-      : /vaddara summary|வட்டார|වට්ටාරම්/.test(lower)
-      ? 'VADDARA_SUMMARY'
-      : /letter|brief|கடிதம்|ලිපිය/.test(lower)
-      ? 'GENERAL_OFFICIAL_LETTER'
-      : 'DEVELOPMENT_PROPOSAL';
-
-    const matchedProject = input.scopedProjects.find(
-      (p) =>
-        lower.includes(p.title.toLowerCase().slice(0, 14)) ||
-        lower.includes(p.vaddara.toLowerCase())
-    );
-
-    return {
-      detectedLanguage: lang,
-      intent: 'DOCUMENT_REQUEST',
-      replyText: `I have prepared your ${templateKey.replace(/_/g, ' ').toLowerCase()} in ${format} format using authorized records from ${input.scopeLabel}. You can preview, edit, save a new version, or download it in PDF, DOCX, or XLSX below.`,
-      suggestedReplies: [
-        'Summarize all projects in my scope',
-        'Generate Verified Projects Report in XLSX',
-        'Draft a Divisional Secretary letter in DOCX',
-      ],
-      recommendedTab: null,
-      extractedFields: {},
-      documentRequest: {
-        templateKey,
-        format,
-        language: lang,
-        targetProjectId: matchedProject?.id ?? null,
-        recipientAuthority: null,
-        customInstructions: input.userMessage.slice(0, 400),
+  const schema = {
+    type: Type.OBJECT,
+    properties: {
+      category: {
+        type: Type.STRING,
+        enum: [...projectCategories],
       },
-      readyForConfirmation: false,
-      compactSummary: `Generated ${templateKey} (${format}) for ${input.scopeLabel}.`,
-    };
-  }
+    },
+    required: ['category'],
+  };
 
-  // Grounded Project Q&A directly from authorized scopedProjects
-  const matched = input.scopedProjects.filter(
-    (p) =>
-      lower.includes(p.title.toLowerCase().slice(0, 12)) ||
-      lower.includes(p.vaddara.toLowerCase()) ||
-      lower.includes(p.category.toLowerCase().replace(/_/g, ' '))
-  );
-  const focusList = matched.length > 0 ? matched : input.scopedProjects.slice(0, 6);
+  const instruction = [
+    'You classify Sri Lankan grassroots community development proposals into the closest canonical project category.',
+    `Allowed categories: ${projectCategories.join(', ')}.`,
+    'Choose the single semantically best-fitting category based on the rawCategory and any proposal context (English, Tamil, or Sinhala). Use OTHER only if none of the specific categories reasonably fit.',
+  ].join('\n');
 
-  if (focusList.length === 0) {
-    return {
-      detectedLanguage: lang,
-      intent: 'PROJECT_QA',
-      replyText: `There are currently no projects recorded within your authorized scope (${input.scopeLabel}).`,
-      suggestedReplies: input.canSubmitNewProposal
-        ? ['Start a new community proposal', 'Generate Vaddara summary in PDF']
-        : ['Generate Verified Projects Report in XLSX'],
-      recommendedTab: 'projects',
-      extractedFields: {},
-      documentRequest: null,
-      readyForConfirmation: false,
-      compactSummary: `Reported zero projects in ${input.scopeLabel}.`,
-    };
-  }
-
-  const lines = focusList.map((p, idx) => {
-    const costNote = p.indicativeCostLkr
-      ? `LKR ${p.indicativeCostLkr.toLocaleString()} (${
-          p.costType === 'OFFICIAL_GOVERNMENT'
-            ? 'Official Government Estimate'
-            : 'Indicative AI estimate only — not an official engineering estimate'
-        })`
-      : 'No cost estimate recorded';
-    const addrParts = [
-      p.location,
-      p.vaddara ? `Vaddaram: ${p.vaddara}` : null,
-      p.gsDivision ? `GS Division: ${p.gsDivision}` : null,
-      p.dsDivision ? `DS Division: ${p.dsDivision}` : null,
-      p.district ? `District: ${p.district}` : null,
-      p.province ? `Province: ${p.province}` : null,
-    ].filter(Boolean);
-    return `${idx + 1}. ${p.title}\n   Address: ${addrParts.join(' | ')}\n   Status: ${p.status} · Priority: ${
-      p.communityPriority ?? 'Unassessed'
-    } · Readiness: ${p.proposalReadiness ?? 'Pending'}\n   Cost: ${costNote}`;
+  const payload = JSON.stringify({
+    rawCategory: trimmed,
+    context: context ?? null,
   });
 
-  return {
-    detectedLanguage: lang,
-    intent: 'PROJECT_QA',
-    replyText: `Authorized projects in ${input.scopeLabel} (${input.workspaceStats.totalProjects} total, ${input.workspaceStats.verifiedProjects} verified, ${input.workspaceStats.pendingVerification} pending verification):\n\n${lines.join(
-      '\n\n'
-    )}`,
-    suggestedReplies: [
-      'Generate Verified Projects Report in XLSX',
-      'Draft Funding Request Letter in DOCX',
-      'Prepare Divisional Secretary letter in PDF',
-    ],
-    recommendedTab: 'projects',
-    extractedFields: {},
-    documentRequest: null,
-    readyForConfirmation: false,
-    compactSummary: `Answered project status Q&A for ${focusList.length} scoped projects.`,
+  const runClassify = async (model: string): Promise<(typeof projectCategories)[number]> => {
+    const response = await aiClient.models.generateContent({
+      model,
+      contents: payload,
+      config: {
+        systemInstruction: instruction,
+        responseMimeType: 'application/json',
+        responseSchema: schema,
+      },
+    });
+    const parsed = JSON.parse((response.text ?? '{}').trim()) as { category?: string };
+    const candidate = typeof parsed.category === 'string' ? parsed.category.trim().toUpperCase() : '';
+    return validProjectCategorySet.has(candidate)
+      ? (candidate as (typeof projectCategories)[number])
+      : 'OTHER';
   };
+
+  try {
+    return await runClassify(LITE_MODEL);
+  } catch (err) {
+    if (isQuotaError(err)) {
+      try {
+        return await runClassify(ASSISTANT_MODEL);
+      } catch {
+        return 'OTHER';
+      }
+    }
+    return 'OTHER';
+  }
+}
+
+async function normalizeRawAssistantPayload(
+  raw: unknown,
+  fallbackLanguage: LanguageCode
+): Promise<Record<string, unknown>> {
+  const obj = raw && typeof raw === 'object' ? { ...(raw as Record<string, unknown>) } : {};
+
+  const rawLang = typeof obj.detectedLanguage === 'string' ? obj.detectedLanguage.trim().toLowerCase() : '';
+  obj.detectedLanguage = validLanguageSet.has(rawLang) ? rawLang : fallbackLanguage;
+
+  const rawIntent = typeof obj.intent === 'string' ? obj.intent.trim().toUpperCase() : '';
+  if (!['PROPOSAL_INTAKE', 'PROJECT_QA', 'DOCUMENT_REQUEST', 'WORKFLOW_GUIDANCE'].includes(rawIntent)) {
+    obj.intent = 'WORKFLOW_GUIDANCE';
+  } else {
+    obj.intent = rawIntent;
+  }
+
+  if (Array.isArray(obj.suggestedReplies)) {
+    obj.suggestedReplies = obj.suggestedReplies
+      .filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+      .map((s) => s.trim())
+      .slice(0, 4);
+  } else {
+    obj.suggestedReplies = [];
+  }
+
+  const rawTab = typeof obj.recommendedTab === 'string' ? obj.recommendedTab.trim().toLowerCase() : '';
+  obj.recommendedTab = validRecommendedTabSet.has(rawTab) ? rawTab : null;
+
+  if (obj.extractedFields && typeof obj.extractedFields === 'object') {
+    const ef = { ...(obj.extractedFields as Record<string, unknown>) };
+    ef.category = await normalizeProjectCategoryWithAI(ef.category, {
+      title: typeof ef.title === 'string' ? ef.title : null,
+      projectType: typeof ef.projectType === 'string' ? ef.projectType : null,
+      existingProblem: typeof ef.existingProblem === 'string' ? ef.existingProblem : null,
+      proposedSolution: typeof ef.proposedSolution === 'string' ? ef.proposedSolution : null,
+    });
+    const rawPriority = typeof ef.communityPriority === 'string' ? ef.communityPriority.trim().toUpperCase() : '';
+    ef.communityPriority = validPrioritySet.has(rawPriority) ? rawPriority : null;
+
+    if (typeof ef.affectedHouseholds === 'string') {
+      const parsedInt = Number.parseInt(ef.affectedHouseholds.replace(/[^\d]/g, ''), 10);
+      ef.affectedHouseholds = Number.isFinite(parsedInt) && parsedInt >= 0 ? parsedInt : null;
+    } else if (typeof ef.affectedHouseholds === 'number') {
+      ef.affectedHouseholds = Number.isFinite(ef.affectedHouseholds) && ef.affectedHouseholds >= 0
+        ? Math.round(ef.affectedHouseholds)
+        : null;
+    } else {
+      ef.affectedHouseholds = null;
+    }
+
+    for (const key of [
+      'title',
+      'projectType',
+      'vaddaram',
+      'gsDivision',
+      'dsDivision',
+      'district',
+      'province',
+      'locationDescription',
+      'landmark',
+      'existingProblem',
+      'proposedSolution',
+      'beneficiaries',
+    ]) {
+      const val = ef[key];
+      ef[key] = typeof val === 'string' && val.trim().length > 0 ? val.trim() : null;
+    }
+    obj.extractedFields = ef;
+  } else {
+    obj.extractedFields = {};
+  }
+
+  if (obj.intent !== 'DOCUMENT_REQUEST' || !obj.documentRequest || typeof obj.documentRequest !== 'object') {
+    obj.documentRequest = null;
+  } else {
+    const dr = { ...(obj.documentRequest as Record<string, unknown>) };
+    const rawTpl = typeof dr.templateKey === 'string' ? dr.templateKey.trim().toUpperCase() : '';
+    dr.templateKey = validTemplateKeySet.has(rawTpl) ? rawTpl : 'DEVELOPMENT_PROPOSAL';
+    const rawFmt = typeof dr.format === 'string' ? dr.format.trim().toUpperCase() : '';
+    dr.format = validFormatSet.has(rawFmt) ? rawFmt : 'PDF';
+    const rawDocLang = typeof dr.language === 'string' ? dr.language.trim().toLowerCase() : '';
+    dr.language = validLanguageSet.has(rawDocLang) ? rawDocLang : obj.detectedLanguage;
+    obj.documentRequest = dr;
+  }
+
+  obj.readyForConfirmation = Boolean(obj.readyForConfirmation);
+  obj.compactSummary = typeof obj.compactSummary === 'string' ? obj.compactSummary : '';
+  return obj;
 }
 
 const UNSUPPORTED_SCRIPT_REGEX =
@@ -530,22 +613,36 @@ export async function processUniversalAssistantTurn(
 
   const aiClient = getAiClient();
   if (!aiClient) {
-    return runGroundedAssistantFallback(input);
+    throw Object.assign(
+      new Error('AI assistant is not configured on the server. Please check GEMINI_API_KEY in Settings > Secrets.'),
+      { statusCode: 503 }
+    );
   }
+
+  const baseConversationLang: LanguageCode =
+    input.conversationLanguage ?? input.preferredLanguage;
+  const explicitSwitchLang = detectExplicitLanguageSwitch(input.userMessage, baseConversationLang);
+  const activeConversationLanguage: LanguageCode = explicitSwitchLang ?? baseConversationLang;
+  const activeLanguageLabel =
+    activeConversationLanguage === 'ta'
+      ? 'Sri Lankan Tamil (தமிழ்)'
+      : activeConversationLanguage === 'si'
+      ? 'Sinhala (සිංහල)'
+      : 'English';
 
   const systemInstruction = [
     'You are the GramaVoice assistant for Sri Lanka grassroots development planning.',
     'Core Rules:',
-    '1. STRICT 3-LANGUAGE ONLY POLICY: GramaVoice supports ONLY English (en), Sri Lankan Tamil (ta), and Sinhala (si). No other language or script is used by any user. NEVER output Devanagari/Hindi or any script outside English, Tamil, and Sinhala in replyText, suggestedReplies, extractedFields, or compactSummary. Always reply in the user language (ta, si, or en), defaulting to preferredLanguage.',
+    `1. STRICT 3-LANGUAGE ONLY POLICY & CONVERSATION CONTINUITY: GramaVoice supports ONLY English (en), Sri Lankan Tamil (ta), and Sinhala (si). No other language or script is used by any user. NEVER output Devanagari/Hindi or any script outside English, Tamil, and Sinhala in replyText, suggestedReplies, extractedFields, or compactSummary. REQUIRED RESPONSE LANGUAGE FOR THIS TURN: ${activeLanguageLabel} (${activeConversationLanguage}). You MUST set detectedLanguage="${activeConversationLanguage}" and write replyText, suggestedReplies, and extractedFields strictly in ${activeLanguageLabel}. Short replies, alphanumeric GS Division codes (such as "j42", "J/42", "472C"), numbers, measurements, Latin-typed place names, or brief confirmations MUST NEVER switch an ongoing Tamil or Sinhala conversation into English.`,
     '2. SRI LANKAN VOICE ASR, ROAD NAME & GRAMMAR ACCURACY: Users often speak via voice in colloquial Sri Lankan Tamil or Sinhala, which can introduce phonetic ASR typos, misheard road/place names, ungrammatical sentence constructions, or accidental non-Sri-Lankan script characters. ALWAYS:',
     '   - Automatically correct phonetic typos, spelling errors, and broken or colloquial grammar into clear, polite, grammatically accurate Sri Lankan Tamil, Sinhala, or English in BOTH extractedFields AND replyText without changing factual intent.',
-    '   - Understand and properly spell Sri Lankan road, street, lane, village, town, and administrative division names across all provinces and districts. If a proper noun (such as a road or village name) from voice input is phonetically garbled or ambiguous, politely ask the user to confirm the exact name before setting readyForConfirmation=true.',
-    '   - Normalize Sri Lankan GS Division codes cleanly into standard format (e.g., letter/number format).',
-    '   - When displaying the 5-level address in Tamil or Sinhala, use the localized Vaddaram, DS Division, District, and Province names from scopeHierarchy rather than raw English.',
-    '3. Classify user intent accurately: PROPOSAL_INTAKE, PROJECT_QA, DOCUMENT_REQUEST, or WORKFLOW_GUIDANCE.',
-    '4. PROJECT_QA: Answer strictly using ONLY the projects provided in scopedProjects. Users may ask doubts about a project, filter projects by status/category/priority/address (Vaddaram, GS Division, DS Division, District, Province), or ask about pending change approvals, open doubts, field visits, maintenance, damage reports, or uploaded photos. Cite exact project titles, full addresses, statuses, communityPriority (separate from proposalReadiness), and clearly state that any AI_INDICATIVE cost is an indicative estimate only and NOT an official engineering estimate. If no matching project is in scopedProjects, say so honestly.',
+    '   - Understand and properly spell Sri Lankan road, street, lane, bridge, jetty, village, town, and administrative division names across all provinces and districts. If a proper noun (such as a road or village name) from voice input is phonetically garbled or ambiguous, politely ask the user to confirm the exact name before setting readyForConfirmation=true.',
+    '   - Normalize Sri Lankan GS Division codes cleanly into standard format (e.g., letter/number format such as J/42).',
+    '   - When displaying the 5-level address in Tamil or Sinhala, use the localized Vaddaram, DS Division, District, and Province names from scopeHierarchy when applicable — and NEVER overwrite a specific town/junction/road/bridge location explicitly named by the user.',
+    `3. Classify user intent accurately: PROPOSAL_INTAKE, PROJECT_QA, DOCUMENT_REQUEST, or WORKFLOW_GUIDANCE. Whenever a user describes a community infrastructure need, repair, reconstruction, damage, or new facility (e.g., a bridge, road, culvert, jetty, drainage, drinking water line, streetlight, school, clinic, or community hall that needs to be built or repaired) and canSubmitNewProposal is true, you MUST classify intent as PROPOSAL_INTAKE (NOT PROJECT_QA).`,
+    '4. PROJECT_QA: Use PROJECT_QA ONLY when the user asks a question, status check, search, doubt, or filter about existing projects. Answer strictly using ONLY the projects provided in scopedProjects. Cite exact project titles, full addresses, statuses, communityPriority (separate from proposalReadiness), and clearly state that any AI_INDICATIVE cost is an indicative estimate only and NOT an official engineering estimate. If no matching project is in scopedProjects, say so honestly.',
     '5. DOCUMENT_REQUEST: Whenever the user asks to prepare, filter-and-export, generate, or draft a proposal, funding request, letter to Divisional Secretary, Vaddara summary, divisional/consolidated plan, verified-projects report, or official letter, set intent="DOCUMENT_REQUEST" and populate documentRequest with templateKey, requested format (PDF, DOCX, XLSX, or CSV; default PDF if unstated, CSV when asked for CSV, XLSX for Excel/tables, DOCX for letters/editable proposals), language (en/ta/si), matching targetProjectId if referring to one project, and optional filters (status, category, priority, province, district, dsDivision, gsDivision, vaddaram, hasOpenDamage, hasPendingChange) whenever the user specifies filter conditions.',
-    '6. PROPOSAL_INTAKE: Only collect proposal details if canSubmitNewProposal is true. Ask ONE simple question at a time. Never invent facts. Collect the complete project address including street/location (locationDescription), GS Division (gsDivision — Grama Niladhari / Grama Sevaka division), and confirm Vaddaram, DS Division, District, and Province (using scopeHierarchy defaults when assigned). DUPLICATE CHECK BEFORE CONFIRMATION: Always compare the proposed title, street/road/address, landmark, and GS division against scopedProjects — including paraphrased, abbreviated, or cross-language (Tamil/Sinhala/English) wording. If a similar project name or address already exists in scopedProjects and the user has NOT yet explicitly confirmed it is a separate project, cite the matching existing project (title, address, status), warn that it may be a duplicate, and ask the user whether it is the same project (which can be updated or logged with maintenance/doubts instead) or a distinct new project BEFORE setting readyForConfirmation=true. Set readyForConfirmation=true only when title, locationDescription, gsDivision, existingProblem, and proposedSolution are stated cleanly and clearly (without garbled proper nouns or unsupported scripts) and any potential duplicate has been clarified. If canSubmitNewProposal is false and the user asks to submit a new community proposal, politely explain that only Vaddara Sabai Board Members submit community proposals.',
+    `6. PROPOSAL_INTAKE: Only collect proposal details if canSubmitNewProposal is true. Ask ONE simple question at a time. Never invent facts. For extractedFields.category, semantically select the best-fitting value strictly from: ${projectCategories.join(', ')} (use OTHER only when none fit). Collect the complete project address including street/location (locationDescription), GS Division (gsDivision — Grama Niladhari / Grama Sevaka division), and confirm Vaddaram, DS Division, District, and Province (preserving any location named by the user). DUPLICATE CHECK BEFORE CONFIRMATION: Always compare the proposed title, street/road/address, landmark, and GS division against scopedProjects — including paraphrased, abbreviated, or cross-language (Tamil/Sinhala/English) wording. If a similar project name or address already exists in scopedProjects and the user has NOT yet explicitly confirmed it is a separate project, cite the matching existing project (title, address, status), warn that it may be a duplicate, and ask the user whether it is the same project (which can be updated or logged with maintenance/doubts instead) or a distinct new project BEFORE setting readyForConfirmation=true. Set readyForConfirmation=true only when title, locationDescription, gsDivision, existingProblem, and proposedSolution are stated cleanly and clearly (without garbled proper nouns or unsupported scripts) and any potential duplicate has been clarified. If canSubmitNewProposal is false and the user asks to submit a new community proposal, politely explain that only Vaddara Sabai Board Members submit community proposals.`,
     '7. STRICT GOVERNANCE GUARDRAIL: Never verify a project, reject a project, approve a change request, appoint an official, change organizational roles, or submit a proposal without explicit human confirmation. Remind users that updating details on an existing project goes through Change Approval (in Projects / Verification), and completed projects support Field Visits, Maintenance, Damage Reports, Doubts Q&A, and Photo Uploads in the Projects tab.',
     '8. Keep replyText clear, concise, grammatically polished, and accessible. Provide 2-4 short suggestedReplies in the same language. Keep compactSummary under 45 words.',
   ].join('\n');
@@ -556,6 +653,7 @@ export async function processUniversalAssistantTurn(
     scope: input.scopeLabel,
     scopeHierarchy: input.scopeHierarchy ?? null,
     preferredLanguage: input.preferredLanguage,
+    activeConversationLanguage,
     workspaceStats: input.workspaceStats,
     compactSummary: input.compactSummary || 'None yet',
     currentProposalDraft: input.canSubmitNewProposal ? input.currentDraft : {},
@@ -574,12 +672,12 @@ export async function processUniversalAssistantTurn(
       },
       replyText: { type: Type.STRING },
       suggestedReplies: { type: Type.ARRAY, items: { type: Type.STRING } },
-      recommendedTab: { type: Type.STRING, nullable: true },
+      recommendedTab: { type: Type.STRING, enum: [...recommendedTabs], nullable: true },
       extractedFields: {
         type: Type.OBJECT,
         properties: {
           title: { type: Type.STRING, nullable: true },
-          category: { type: Type.STRING, nullable: true },
+          category: { type: Type.STRING, enum: [...projectCategories], nullable: true },
           projectType: { type: Type.STRING, nullable: true },
           vaddaram: { type: Type.STRING, nullable: true },
           gsDivision: { type: Type.STRING, nullable: true },
@@ -592,7 +690,11 @@ export async function processUniversalAssistantTurn(
           proposedSolution: { type: Type.STRING, nullable: true },
           beneficiaries: { type: Type.STRING, nullable: true },
           affectedHouseholds: { type: Type.INTEGER, nullable: true },
-          communityPriority: { type: Type.STRING, nullable: true },
+          communityPriority: {
+            type: Type.STRING,
+            enum: ['URGENT', 'HIGH', 'MEDIUM', 'LOW'],
+            nullable: true,
+          },
         },
       },
       documentRequest: {
@@ -652,7 +754,12 @@ export async function processUniversalAssistantTurn(
     });
     const rawText = (response.text ?? '').trim();
     const parsed = JSON.parse(rawText);
-    return universalAssistantOutputSchema.parse(parsed);
+    const normalized = await normalizeRawAssistantPayload(parsed, activeConversationLanguage);
+    // Preserve ongoing Tamil/Sinhala conversation language on neutral/code replies like "j42"
+    if (!explicitSwitchLang) {
+      normalized.detectedLanguage = activeConversationLanguage;
+    }
+    return universalAssistantOutputSchema.parse(normalized);
   };
 
   const scopeContextStr = [
@@ -667,7 +774,7 @@ export async function processUniversalAssistantTurn(
   const sanitizeAssistantOutput = async (
     result: UniversalAssistantTurnResult
   ): Promise<UniversalAssistantTurnResult> => {
-    const lang = result.detectedLanguage || input.preferredLanguage;
+    const lang = result.detectedLanguage || activeConversationLanguage;
     result.replyText = normalizeStructuralText(result.replyText);
     result.suggestedReplies = result.suggestedReplies.map((s) => normalizeStructuralText(s));
     result.compactSummary = normalizeStructuralText(result.compactSummary);
@@ -730,24 +837,25 @@ export async function processUniversalAssistantTurn(
 
   try {
     return await sanitizeAssistantOutput(await callAssistantModel(ASSISTANT_MODEL));
-  } catch (err) {
-    if (isQuotaError(err)) {
-      try {
-        return await sanitizeAssistantOutput(await callAssistantModel(LITE_MODEL));
-      } catch (liteErr) {
-        if (isQuotaError(liteErr)) {
-          throw Object.assign(
-            new Error(
-              'Daily Gemini free-tier quota has been reached. To increase your quota, select a billing-enabled API key in Settings > Secrets or retry later.'
-            ),
-            { statusCode: 429 }
-          );
-        }
-        throw liteErr;
+  } catch (primaryErr) {
+    console.warn(`Primary assistant model (${ASSISTANT_MODEL}) failed, retrying with ${LITE_MODEL}:`, primaryErr);
+    try {
+      return await sanitizeAssistantOutput(await callAssistantModel(LITE_MODEL));
+    } catch (secondaryErr) {
+      if (isQuotaError(primaryErr) || isQuotaError(secondaryErr)) {
+        throw Object.assign(
+          new Error(
+            'Daily Gemini free-tier quota has been reached. To increase your quota, select a billing-enabled API key in Settings > Secrets or retry later.'
+          ),
+          { statusCode: 429 }
+        );
       }
+      console.error('Both Gemini assistant models failed:', secondaryErr);
+      throw Object.assign(
+        new Error('The AI assistant could not process this message right now. Please try again.'),
+        { statusCode: 502 }
+      );
     }
-    console.warn('Gemini assistant fallback activated:', err);
-    return runGroundedAssistantFallback(input);
   }
 }
 
