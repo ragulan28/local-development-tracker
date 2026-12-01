@@ -1136,7 +1136,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
           )}
         </div>
       ) : (
-        <div className="divide-y divide-rose-100 rounded-xl border border-rose-200/80 bg-white shadow-xs">
+        <div className="space-y-4">
           {filtered.map((p) => {
             const vaddaramName = localizedUnit(
               p.vaddaraNameEn,
@@ -1179,14 +1179,14 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
             const approver = canApproveChange(p);
 
             return (
-              <article key={p.id} className="p-4 sm:p-6">
+              <article key={p.id} className="rounded-xl border border-rose-200 bg-white p-4 shadow-sm sm:p-6">
                 {/* Card Header */}
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
                       <h2 className="text-base font-semibold text-slate-900">{p.title}</h2>
                       {p.sourceLanguage && p.sourceLanguage !== language && (
-                        <span className="inline-flex items-center gap-1 rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[11px] font-medium text-slate-600">
+                        <span className="inline-flex items-center gap-1 rounded border border-rose-200/80 bg-rose-50/70 px-1.5 py-0.5 text-[11px] font-medium text-rose-900">
                           <Globe className="h-3 w-3 text-rose-700" />
                           {SOURCE_LANG_LABELS[p.sourceLanguage][language]}
                         </span>
@@ -1237,9 +1237,9 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                       <button
                         type="button"
                         onClick={() => openChangeRequestModal(p)}
-                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
+                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50/40 px-3 text-xs font-medium text-rose-900 hover:border-rose-300 hover:bg-rose-50 whitespace-nowrap shrink-0"
                       >
-                        <Edit3 className="h-3.5 w-3.5" />
+                        <Edit3 className="h-3.5 w-3.5 text-rose-700" />
                         {t.projects.requestUpdate}
                       </button>
                     )}
@@ -1247,7 +1247,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                 </div>
 
                 {/* Structured 5-Level Sri Lankan Address Block */}
-                <div className="mt-3.5 rounded-lg border border-slate-200/80 bg-slate-50/70 p-3.5">
+                <div className="mt-3.5 rounded-lg border border-rose-200/75 bg-rose-50/35 p-3.5">
                   <div className="flex items-start gap-2 text-xs text-slate-700">
                     <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-700" />
                     <div className="min-w-0">
@@ -1255,7 +1255,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                       {p.landmark && <span className="text-slate-500"> · {p.landmark}</span>}
                     </div>
                   </div>
-                  <dl className="mt-2.5 grid grid-cols-2 gap-x-4 gap-y-2 border-t border-slate-200/70 pt-2.5 text-xs sm:grid-cols-5">
+                  <dl className="mt-2.5 grid grid-cols-2 gap-x-4 gap-y-2 border-t border-rose-200/60 pt-2.5 text-xs sm:grid-cols-5">
                     <div>
                       <dt className="text-[11px] font-medium text-slate-500">{t.address.vaddaram}</dt>
                       <dd className="mt-0.5 font-medium text-slate-900">{vaddaramName}</dd>
@@ -1297,7 +1297,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                     return (
                       <>
                         {(activeSummary || activeSources.length > 0) ? (
-                          <div className="mt-2.5 space-y-1.5 border-t border-slate-200/70 pt-2.5 text-xs text-slate-700">
+                          <div className="mt-2.5 space-y-1.5 border-t border-rose-200/60 pt-2.5 text-xs text-slate-700">
                             {activeSummary && (
                               <p className="whitespace-pre-wrap leading-relaxed">{activeSummary}</p>
                             )}
@@ -1320,7 +1320,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                             )}
                           </div>
                         ) : (
-                          <div className="mt-2 border-t border-slate-200/70 pt-2">
+                          <div className="mt-2 border-t border-rose-200/60 pt-2">
                             <button
                               type="button"
                               disabled={mapsLookupLoadingId === p.id}
@@ -1468,7 +1468,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                 </div>
 
                 {/* Separated Priority, Readiness, and Indicative Costing */}
-                <div className="mt-4 grid grid-cols-1 gap-4 border-t border-slate-100 pt-4 text-xs sm:grid-cols-3">
+                <div className="mt-4 grid grid-cols-1 gap-4 border-t border-rose-100 pt-4 text-xs sm:grid-cols-3">
                   <div>
                     <span className="text-slate-500">{t.projects.priorityLabel}</span>
                     <div className="mt-0.5 font-semibold text-slate-900">
@@ -1505,7 +1505,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                 </div>
 
                 {p.verificationHistory.length > 0 && (
-                  <div className="mt-3 border-t border-slate-100 pt-3 text-xs text-slate-600">
+                  <div className="mt-3 border-t border-rose-100 pt-3 text-xs text-slate-600">
                     <span className="font-medium text-slate-800">
                       {t.projects.verificationHistory}:{' '}
                     </span>
@@ -1519,17 +1519,17 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                 )}
 
                 {/* Interactive Project Workspace Bar: Doubts Q&A · Field Visits / Maintenance / Damage · Photos */}
-                <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-200/80 pt-3.5">
+                <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-rose-200/70 pt-3.5">
                   <button
                     type="button"
                     onClick={() => toggleProjectTab(p.id, 'doubts')}
                     className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors ${
                       activeSection === 'doubts'
-                        ? 'border-rose-300 bg-rose-50 text-rose-900'
-                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                        ? 'border-rose-400 bg-rose-50 text-rose-900 shadow-2xs'
+                        : 'border-rose-200/80 bg-rose-50/35 text-slate-800 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-900'
                     }`}
                   >
-                    <HelpCircle className="h-3.5 w-3.5" />
+                    <HelpCircle className="h-3.5 w-3.5 text-rose-700" />
                     <span>
                       {t.projects.tabDoubts} ({doubts.length})
                     </span>
@@ -1545,11 +1545,11 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                     onClick={() => toggleProjectTab(p.id, 'field')}
                     className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors ${
                       activeSection === 'field'
-                        ? 'border-rose-300 bg-rose-50 text-rose-900'
-                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                        ? 'border-rose-400 bg-rose-50 text-rose-900 shadow-2xs'
+                        : 'border-rose-200/80 bg-rose-50/35 text-slate-800 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-900'
                     }`}
                   >
-                    <Wrench className="h-3.5 w-3.5" />
+                    <Wrench className="h-3.5 w-3.5 text-rose-700" />
                     <span>
                       {t.projects.tabFieldEvents} ({fieldEvents.length})
                     </span>
@@ -1565,11 +1565,11 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
                     onClick={() => toggleProjectTab(p.id, 'photos')}
                     className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors ${
                       activeSection === 'photos'
-                        ? 'border-rose-300 bg-rose-50 text-rose-900'
-                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                        ? 'border-rose-400 bg-rose-50 text-rose-900 shadow-2xs'
+                        : 'border-rose-200/80 bg-rose-50/35 text-slate-800 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-900'
                     }`}
                   >
-                    <Camera className="h-3.5 w-3.5" />
+                    <Camera className="h-3.5 w-3.5 text-rose-700" />
                     <span>
                       {t.projects.tabPhotos} ({photos.length})
                     </span>
@@ -1578,7 +1578,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
 
                 {/* EXPANDED SECTION 1: PROJECT DOUBTS & CLARIFICATIONS */}
                 {activeSection === 'doubts' && (
-                  <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+                  <div className="mt-3 rounded-lg border border-rose-200/75 bg-rose-50/35 p-4 space-y-3">
                     <div className="flex flex-col gap-2 sm:flex-row">
                       <input
                         type="text"
@@ -1673,7 +1673,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
 
                 {/* EXPANDED SECTION 2: FIELD VISITS, MAINTENANCE & DAMAGE REPORTS */}
                 {activeSection === 'field' && (
-                  <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+                  <div className="mt-3 rounded-lg border border-rose-200/75 bg-rose-50/35 p-4 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <p className="text-xs text-slate-600">{t.projects.eventModalTitle}</p>
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -1799,7 +1799,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
 
                 {/* EXPANDED SECTION 3: PROJECT PHOTO EVIDENCE GALLERY & UPLOAD */}
                 {activeSection === 'photos' && (
-                  <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+                  <div className="mt-3 rounded-lg border border-rose-200/75 bg-rose-50/35 p-4 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <p className="text-xs text-slate-600">{t.projects.selectImageLabel}</p>
                       <button
