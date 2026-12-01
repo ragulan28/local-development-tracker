@@ -12,15 +12,15 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png'],
+        includeAssets: ['npp-logo.png', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png'],
         manifest: {
           id: '/',
           name: 'GramaVoice',
           short_name: 'GramaVoice',
           description:
             'Multilingual grassroots community development planning and proposal governance platform for Sri Lanka.',
-          theme_color: '#9F1239',
-          background_color: '#F8FAFC',
+          theme_color: '#760227',
+          background_color: '#FAF6F7',
           display: 'standalone',
           start_url: '/',
           scope: '/',

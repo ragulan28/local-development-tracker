@@ -4,6 +4,21 @@
   --font-display: "Plus Jakarta Sans", "Noto Sans Tamil", "Noto Sans Sinhala", system-ui, sans-serif;
   --font-sans: "Public Sans", "Noto Sans Tamil", "Noto Sans Sinhala", system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+
+  /* NPP Sri Lanka Brand Palette (derived from official logo) */
+  --color-rose-50: #fdf2f5;
+  --color-rose-100: #fce4eb;
+  --color-rose-200: #f5c6d2;
+  --color-rose-300: #d09091;
+  --color-rose-400: #c25a74;
+  --color-rose-500: #b31b4f;
+  --color-rose-600: #a3013d;
+  --color-rose-700: #9f003b;
+  --color-rose-800: #8a0032;
+  --color-rose-900: #760227;
+  --color-rose-950: #45030f;
+
+  --color-brand-surface: #faf6f7;
 }
 
 @layer base {
@@ -26,6 +41,10 @@
 
   .tabular-nums {
     font-variant-numeric: tabular-nums;
+  }
+
+  .npp-brand-gradient {
+    background: radial-gradient(circle at 50% 42%, #a3013d 0%, #8a0032 58%, #760227 100%);
   }
 
   /* Prevent iOS Safari auto-zoom on form field focus on mobile viewports */

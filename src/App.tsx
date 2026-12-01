@@ -271,14 +271,21 @@ export default function App() {
   const currentTabLabel = navItems.find((i) => i.key === activeTab)?.label || t.appName;
 
   return (
-    <div className="flex min-h-[100dvh] bg-slate-50 text-slate-900">
+    <div className="flex min-h-[100dvh] bg-[#FAF6F7] text-slate-900">
       {/* Desktop Sidebar (256px) */}
-      <aside className="hidden w-64 shrink-0 flex-col border-r border-slate-200 bg-white lg:flex">
-        <div className="border-b border-slate-200 px-5 py-4">
-          <div className="font-display text-base font-bold tracking-tight text-slate-900">
-            {t.appName}
+      <aside className="hidden w-64 shrink-0 flex-col npp-brand-gradient text-white shadow-md lg:flex">
+        <div className="flex items-center gap-3 border-b border-white/15 px-4 py-4">
+          <img
+            src="/npp-logo.png"
+            alt="NPP Sri Lanka"
+            className="h-10 w-10 rounded-lg object-cover ring-1 ring-white/25 shadow-xs shrink-0"
+          />
+          <div className="min-w-0">
+            <div className="font-display text-base font-bold tracking-tight text-white truncate">
+              {t.appName}
+            </div>
+            <div className="mt-0.5 truncate text-xs text-rose-300">{user.fullName}</div>
           </div>
-          <div className="mt-1 truncate text-xs text-slate-500">{user.fullName}</div>
         </div>
 
         <nav className="flex-1 space-y-1 p-3" aria-label="Primary">
@@ -292,24 +299,24 @@ export default function App() {
                 onClick={() => setActiveTab(item.key)}
                 className={`flex min-h-[44px] w-full items-center gap-3 rounded-lg px-3.5 text-sm font-medium transition-colors ${
                   isActive
-                    ? 'bg-rose-50 text-rose-900'
-                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                    ? 'bg-white text-rose-900 shadow-xs'
+                    : 'text-rose-100/90 hover:bg-white/10 hover:text-white'
                 }`}
               >
-                <Icon className={`h-4 w-4 shrink-0 ${isActive ? 'text-rose-800' : 'text-slate-500'}`} />
+                <Icon className={`h-4 w-4 shrink-0 ${isActive ? 'text-rose-800' : 'text-rose-300'}`} />
                 <span className="truncate">{item.label}</span>
               </button>
             );
           })}
         </nav>
 
-        <div className="border-t border-slate-200 p-3">
+        <div className="border-t border-white/15 p-3">
           <button
             type="button"
             onClick={handleLogout}
-            className="flex min-h-[44px] w-full items-center gap-2.5 rounded-lg px-3.5 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900"
+            className="flex min-h-[44px] w-full items-center gap-2.5 rounded-lg px-3.5 text-sm font-medium text-rose-100/90 transition-colors hover:bg-white/10 hover:text-white"
           >
-            <LogOut className="h-4 w-4" />
+            <LogOut className="h-4 w-4 text-rose-300" />
             <span>{t.signOut}</span>
           </button>
         </div>
@@ -318,9 +325,14 @@ export default function App() {
       {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Compact Sticky Top Bar (52px on mobile to respect 15% sticky cap) */}
-        <header className="sticky top-0 z-30 flex h-[52px] items-center justify-between gap-2 border-b border-slate-200 bg-white/95 px-3 backdrop-blur-sm sm:h-[56px] sm:gap-4 sm:px-6">
-          <div className="flex min-w-0 items-center gap-1.5 text-sm sm:gap-2">
-            <span className="font-display font-bold text-slate-900 lg:hidden">{t.appName}</span>
+        <header className="sticky top-0 z-30 flex h-[52px] items-center justify-between gap-2 border-b border-rose-200/70 bg-white/95 px-3 backdrop-blur-sm sm:h-[56px] sm:gap-4 sm:px-6">
+          <div className="flex min-w-0 items-center gap-2 text-sm">
+            <img
+              src="/npp-logo.png"
+              alt="NPP Sri Lanka"
+              className="h-7 w-7 rounded-md object-cover shadow-xs lg:hidden shrink-0"
+            />
+            <span className="font-display font-bold text-rose-900 lg:hidden">{t.appName}</span>
             <span className="hidden text-slate-400 lg:inline">{t.appName}</span>
             <span aria-hidden="true" className="text-slate-300">/</span>
             <span className="truncate font-semibold text-slate-900">{currentTabLabel}</span>

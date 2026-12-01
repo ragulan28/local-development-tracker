@@ -846,7 +846,7 @@ export async function exportDocumentBinary(params: {
 
     renderMixedLine('GramaVoice', {
       fontSize: 16,
-      color: '#9F1239',
+      color: '#8A0032',
       bold: true,
       lineGap: 2,
     });

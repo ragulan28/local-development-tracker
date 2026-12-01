@@ -135,7 +135,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
               font-size: 11pt;
               margin: 0;
             }
-            .brand { color: #9f1239; font-weight: 700; font-size: 13pt; margin-bottom: 4px; }
+            .brand { color: #8a0032; font-weight: 700; font-size: 13pt; margin-bottom: 4px; }
             h1 { font-size: 15pt; margin: 0 0 6px 0; color: #0f172a; }
             .meta { color: #475569; font-size: 9pt; margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid #cbd5e1; }
             pre { white-space: pre-wrap; font-family: inherit; margin: 0; font-size: 10.5pt; }
