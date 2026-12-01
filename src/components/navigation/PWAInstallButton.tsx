@@ -37,7 +37,7 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
 
         {showIOSGuide && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-            <div className="w-full max-w-sm rounded-xl border border-slate-200 bg-white p-6">
+            <div className="w-full max-w-sm rounded-xl border border-rose-200/80 border-t-4 border-t-rose-800 bg-white p-6 shadow-xl">
               <h3 className="text-base font-semibold text-slate-900">Install on iPhone or iPad</h3>
               <p className="mt-2 text-sm leading-relaxed text-slate-600">
                 1. Tap the <strong>Share</strong> icon in Safari.<br />

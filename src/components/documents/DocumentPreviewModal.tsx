@@ -166,7 +166,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
       aria-modal="true"
       aria-label={doc.title}
     >
-      <div className="flex max-h-[94dvh] w-full max-w-4xl flex-col overflow-hidden rounded-t-3xl border border-slate-200 bg-white shadow-xl sm:max-h-[92vh] sm:rounded-xl">
+      <div className="flex max-h-[94dvh] w-full max-w-4xl flex-col overflow-hidden rounded-t-3xl border border-rose-200/80 bg-white shadow-xl sm:max-h-[92vh] sm:rounded-xl">
         {/* Header */}
         <div className="border-b border-slate-200 px-4 pb-3.5 pt-2.5 sm:px-6 sm:py-4">
           <div className="mx-auto mb-2.5 h-1 w-10 rounded-full bg-slate-300 sm:hidden" />

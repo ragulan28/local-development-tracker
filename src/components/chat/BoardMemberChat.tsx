@@ -858,7 +858,7 @@ export const BoardMemberChat: React.FC<BoardMemberChatProps> = ({
 
   if (loading) {
     return (
-      <div className="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-600">
+      <div className="rounded-xl border border-rose-200/80 bg-white p-6 text-sm text-slate-600 shadow-xs">
         {t.common.loading}
       </div>
     );
@@ -869,7 +869,7 @@ export const BoardMemberChat: React.FC<BoardMemberChatProps> = ({
       {/* Mobile Pane Switcher (keeps Chat full-height without scrolling past composer to reach Draft/Docs/Projects) */}
       <div className="mb-2 lg:hidden">
         <div
-          className={`grid gap-1 rounded-xl bg-slate-200/75 p-1 ${
+          className={`grid gap-1 rounded-xl bg-rose-100/70 p-1 ${
             canSubmitNewProposal ? 'grid-cols-4' : 'grid-cols-3'
           }`}
           role="tablist"
@@ -940,7 +940,7 @@ export const BoardMemberChat: React.FC<BoardMemberChatProps> = ({
         <section
           className={`${
             mobilePane === 'chat' ? 'flex' : 'hidden lg:flex'
-          } h-[calc(100dvh-176px)] min-h-[420px] flex-col overflow-hidden rounded-xl border border-slate-200 bg-white sm:h-[calc(100dvh-204px)] lg:col-span-8 lg:h-auto`}
+          } h-[calc(100dvh-176px)] min-h-[420px] flex-col overflow-hidden rounded-xl border border-rose-200/80 border-t-4 border-t-rose-800 bg-white shadow-xs sm:h-[calc(100dvh-204px)] lg:col-span-8 lg:h-auto`}
         >
           <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-3 py-2.5 sm:px-6 sm:py-3.5">
             <div className="min-w-0">
@@ -1332,7 +1332,7 @@ export const BoardMemberChat: React.FC<BoardMemberChatProps> = ({
             })}
             {sending && (
               <div className="flex justify-start">
-                <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-500">
+                <div className="rounded-2xl border border-rose-200/70 bg-rose-50/40 px-4 py-3 text-sm text-slate-500">
                   Reviewing authorized records...
                 </div>
               </div>
@@ -1489,7 +1489,7 @@ export const BoardMemberChat: React.FC<BoardMemberChatProps> = ({
         <aside
           className={`${
             mobilePane !== 'chat' ? 'flex' : 'hidden lg:flex'
-          } flex-col rounded-xl border border-slate-200 bg-white lg:col-span-4`}
+          } flex-col rounded-xl border border-rose-200/80 bg-white shadow-xs lg:col-span-4`}
         >
           <div className="hidden border-b border-slate-200 p-3 lg:block">
             <div

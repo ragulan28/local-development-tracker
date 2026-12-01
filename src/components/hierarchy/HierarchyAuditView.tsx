@@ -27,13 +27,13 @@ export const HierarchyAuditView: React.FC<HierarchyAuditViewProps> = ({
 
   if (mode === 'hierarchy') {
     return (
-      <section className="rounded-xl border border-slate-200 bg-white">
-        <div className="border-b border-slate-200 px-4 py-3.5 sm:px-6 sm:py-4">
+      <section className="rounded-xl border border-rose-200/80 border-t-4 border-t-rose-800 bg-white shadow-xs">
+        <div className="border-b border-rose-100 px-4 py-3.5 sm:px-6 sm:py-4">
           <h1 className="text-base font-semibold text-slate-900">{t.hierarchy.title}</h1>
           <p className="mt-0.5 text-xs text-slate-600">{t.hierarchy.subtitle}</p>
         </div>
 
-        <div className="divide-y divide-slate-100 px-4 py-2 sm:px-6">
+        <div className="divide-y divide-rose-100/80 px-4 py-2 sm:px-6">
           {units.map((u) => (
             <div
               key={u.id}
@@ -68,14 +68,14 @@ export const HierarchyAuditView: React.FC<HierarchyAuditViewProps> = ({
   }
 
   return (
-    <section className="rounded-xl border border-slate-200 bg-white">
-      <div className="border-b border-slate-200 px-4 py-3.5 sm:px-6 sm:py-4">
+    <section className="rounded-xl border border-rose-200/80 border-t-4 border-t-rose-800 bg-white shadow-xs">
+      <div className="border-b border-rose-100 px-4 py-3.5 sm:px-6 sm:py-4">
         <h1 className="text-base font-semibold text-slate-900">{t.hierarchy.auditTitle}</h1>
         <p className="mt-0.5 text-xs text-slate-600">{t.hierarchy.auditSubtitle}</p>
       </div>
 
       {/* Mobile Audit Cards */}
-      <div className="divide-y divide-slate-100 md:hidden">
+      <div className="divide-y divide-rose-100/80 md:hidden">
         {auditLogs.map((log) => (
           <div key={log.id} className="space-y-1.5 p-4 text-xs">
             <div className="flex items-start justify-between gap-2">
@@ -109,7 +109,7 @@ export const HierarchyAuditView: React.FC<HierarchyAuditViewProps> = ({
       {/* Desktop Table */}
       <div className="hidden overflow-x-auto md:block">
         <table className="w-full text-left text-xs">
-          <thead className="border-b border-slate-200 bg-slate-50 font-medium text-slate-600">
+          <thead className="border-b border-rose-200/80 bg-rose-50/60 font-medium text-rose-950">
             <tr>
               <th className="px-6 py-3">{t.hierarchy.colTimestamp}</th>
               <th className="px-4 py-3">{t.hierarchy.colActor}</th>

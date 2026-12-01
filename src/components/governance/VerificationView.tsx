@@ -107,7 +107,7 @@ export const VerificationView: React.FC<VerificationViewProps> = ({
 
   return (
     <div className="space-y-4 sm:space-y-6">
-      <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
+      <div className="rounded-xl border border-rose-200/80 border-t-4 border-t-rose-800 bg-white p-4 shadow-xs sm:p-5">
         <h1 className="text-lg font-semibold text-slate-900">{t.nav.verification}</h1>
         <p className="mt-1 text-sm text-slate-600">{t.governance.presidentRule}</p>
       </div>
@@ -228,11 +228,11 @@ export const VerificationView: React.FC<VerificationViewProps> = ({
 
       {/* Section 2: Formal Proposal Verification Queue */}
       {pendingProjects.length === 0 ? (
-        <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-600">
+        <div className="rounded-xl border border-rose-200/80 bg-white p-8 text-center text-sm text-slate-600 shadow-xs">
           {t.governance.noPendingProposals}
         </div>
       ) : (
-        <div className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
+        <div className="divide-y divide-rose-100 rounded-xl border border-rose-200/80 bg-white shadow-xs">
           {pendingProjects.map((p) => {
             const vaddaramName =
               language === 'ta'

@@ -95,21 +95,16 @@ export const LoginView: React.FC<LoginViewProps> = ({
   return (
     <div className="min-h-[100dvh] bg-[#FAF6F7] text-slate-900">
       <header className="sticky top-0 z-20 npp-brand-gradient border-b border-rose-950/30 text-white shadow-xs">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 py-2.5 sm:gap-4 sm:px-6 sm:py-3">
-          <div className="flex items-center gap-2.5 min-w-0 sm:gap-3">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 py-3 sm:gap-4 sm:px-6 sm:py-3.5">
+          <div className="flex items-center gap-2.5 whitespace-nowrap shrink-0">
             <img
               src="/npp-logo.png"
               alt="NPP Sri Lanka"
-              className="h-8 w-8 rounded-lg object-cover ring-1 ring-white/25 shadow-xs shrink-0 sm:h-9 sm:w-9"
+              className="h-7 w-7 rounded-md object-cover ring-1 ring-white/30 shrink-0"
             />
-            <div className="min-w-0">
-              <span className="block font-display text-base font-bold tracking-tight text-white whitespace-nowrap">
-                {t.appName}
-              </span>
-              <span className="hidden text-[11px] font-medium text-rose-300 sm:block truncate">
-                NPP Sri Lanka
-              </span>
-            </div>
+            <span className="font-display text-base font-bold tracking-tight text-white">
+              {t.appName}
+            </span>
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3">
@@ -150,20 +145,11 @@ export const LoginView: React.FC<LoginViewProps> = ({
         <section className="lg:col-span-5">
           <div className="rounded-xl border border-rose-200/80 border-t-4 border-t-rose-800 bg-white p-4 shadow-xs sm:p-8">
             <div className="mb-5 sm:mb-6">
-              <div className="flex items-start gap-3.5">
-                <img
-                  src="/npp-logo.png"
-                  alt="NPP Sri Lanka"
-                  className="h-11 w-11 rounded-xl object-cover shadow-xs ring-1 ring-rose-200 shrink-0 sm:h-12 sm:w-12"
-                />
-                <div className="min-w-0">
-                  <p className="text-xs font-semibold text-rose-800">{t.appSubtitle}</p>
-                  <h1 className="mt-1 text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
-                    {t.signIn}
-                  </h1>
-                </div>
-              </div>
-              <p className="mt-3 text-sm leading-relaxed text-slate-600">{t.noPublicReg}</p>
+              <p className="text-xs font-medium text-rose-800">{t.appSubtitle}</p>
+              <h1 className="mt-1.5 text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
+                {t.signIn}
+              </h1>
+              <p className="mt-1.5 text-sm leading-relaxed text-slate-600 sm:mt-2">{t.noPublicReg}</p>
             </div>
 
             {error && (
@@ -257,8 +243,8 @@ export const LoginView: React.FC<LoginViewProps> = ({
 
         {/* Right: Clearly Labelled Development Demo Directory */}
         <section className="lg:col-span-7">
-          <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-8">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-4">
+          <div className="rounded-xl border border-rose-200/80 bg-white p-4 shadow-xs sm:p-8">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rose-100 pb-4">
               <div>
                 <h2 className="text-lg font-semibold text-slate-900">{t.demoAccountsTitle}</h2>
                 <p className="mt-0.5 text-sm text-slate-600">{t.demoAccountsNote}</p>
@@ -266,20 +252,20 @@ export const LoginView: React.FC<LoginViewProps> = ({
               <button
                 type="button"
                 onClick={() => setShowDemoList((prev) => !prev)}
-                className="min-h-[40px] rounded-lg border border-slate-200 px-3 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                className="min-h-[40px] rounded-lg border border-rose-200 px-3 text-xs font-medium text-rose-900 hover:bg-rose-50"
               >
                 {showDemoList ? t.login.hide : t.login.show}
               </button>
             </div>
 
             {showDemoList && (
-              <div className="mt-4 divide-y divide-slate-100">
+              <div className="mt-4 divide-y divide-rose-100/80">
                 {demoAccounts.map((acc) => (
                   <button
                     key={acc.phoneNumber}
                     type="button"
                     onClick={() => selectDemoAccount(acc)}
-                    className="flex min-h-[56px] w-full flex-col gap-1 py-3 text-left transition-colors hover:bg-slate-50 sm:flex-row sm:items-center sm:justify-between sm:px-2"
+                    className="flex min-h-[56px] w-full flex-col gap-1 py-3 text-left transition-colors hover:bg-rose-50/50 sm:flex-row sm:items-center sm:justify-between sm:px-2"
                   >
                     <div>
                       <div className="text-sm font-semibold text-slate-900">{acc.fullName}</div>

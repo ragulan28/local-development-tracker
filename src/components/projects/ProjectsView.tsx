@@ -836,7 +836,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
 
   if (loading) {
     return (
-      <div className="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-600">
+      <div className="rounded-xl border border-rose-200/80 bg-white p-6 text-sm text-slate-600 shadow-xs">
         {t.common.loading}
       </div>
     );
@@ -845,7 +845,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
   return (
     <div className="space-y-4 sm:space-y-5">
       {/* Multi-Condition Filter, Create New Project & Multi-Format Export Toolbar */}
-      <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-3.5 sm:p-4">
+      <section className="space-y-3 rounded-xl border border-rose-200/80 border-t-4 border-t-rose-800 bg-white p-3.5 shadow-xs sm:p-4">
         <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between lg:gap-3">
           <div className="relative flex-1">
             <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -1120,7 +1120,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
       )}
 
       {filtered.length === 0 ? (
-        <div className="rounded-xl border border-slate-200 bg-white p-8 text-center">
+        <div className="rounded-xl border border-rose-200/80 bg-white p-8 text-center shadow-xs">
           <Filter className="mx-auto h-6 w-6 text-slate-400" />
           <p className="mt-2 text-sm font-medium text-slate-800">
             {t.projects.noProjectsMatch}
@@ -1136,7 +1136,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
           )}
         </div>
       ) : (
-        <div className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
+        <div className="divide-y divide-rose-100 rounded-xl border border-rose-200/80 bg-white shadow-xs">
           {filtered.map((p) => {
             const vaddaramName = localizedUnit(
               p.vaddaraNameEn,
@@ -1837,7 +1837,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
       {/* MODAL 0: CREATE NEW PROJECT IN TAMIL, SINHALA, OR ENGLISH (AUTO-TRANSLATED TO ALL 3) */}
       {showCreateModal && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-0 backdrop-blur-xs sm:items-center sm:p-4">
-          <div className="max-h-[92dvh] w-full max-w-2xl overflow-y-auto overscroll-contain rounded-t-3xl border border-slate-200 bg-white p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:max-h-[90vh] sm:rounded-xl sm:p-6">
+          <div className="max-h-[92dvh] w-full max-w-2xl overflow-y-auto overscroll-contain rounded-t-3xl border border-rose-200/80 bg-white p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:max-h-[90vh] sm:rounded-xl sm:p-6">
             <div className="mx-auto mb-2.5 h-1 w-10 rounded-full bg-slate-300 sm:hidden" />
             <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
               <div className="min-w-0">
@@ -2165,7 +2165,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
       {/* MODAL 1: REQUEST UPDATE (CHANGE APPROVAL WORKFLOW) */}
       {editingProject && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-0 backdrop-blur-xs sm:items-center sm:p-4">
-          <div className="max-h-[92dvh] w-full max-w-xl overflow-y-auto overscroll-contain rounded-t-3xl border border-slate-200 bg-white p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:max-h-[90vh] sm:rounded-xl sm:p-6">
+          <div className="max-h-[92dvh] w-full max-w-xl overflow-y-auto overscroll-contain rounded-t-3xl border border-rose-200/80 bg-white p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:max-h-[90vh] sm:rounded-xl sm:p-6">
             <div className="mx-auto mb-2.5 h-1 w-10 rounded-full bg-slate-300 sm:hidden" />
             <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
               <div className="min-w-0">
@@ -2385,7 +2385,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
       {/* MODAL 2: LOG FIELD VISIT / MAINTENANCE / DAMAGE REPORT (WITH OPTIONAL PHOTO) */}
       {eventProject && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-0 backdrop-blur-xs sm:items-center sm:p-4">
-          <div className="max-h-[92dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-3xl border border-slate-200 bg-white p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:max-h-[90vh] sm:rounded-xl sm:p-6">
+          <div className="max-h-[92dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-3xl border border-rose-200/80 bg-white p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:max-h-[90vh] sm:rounded-xl sm:p-6">
             <div className="mx-auto mb-2.5 h-1 w-10 rounded-full bg-slate-300 sm:hidden" />
             <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
               <div className="min-w-0">
@@ -2555,7 +2555,7 @@ export const ProjectsView: React.FC<ProjectsViewProps> = ({
       {/* MODAL 3: DIRECT PROJECT PHOTO UPLOAD */}
       {uploadPhotoProject && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-0 backdrop-blur-xs sm:items-center sm:p-4">
-          <div className="max-h-[90dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-3xl border border-slate-200 bg-white p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-xl sm:p-6">
+          <div className="max-h-[90dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-3xl border border-rose-200/80 bg-white p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-xl sm:p-6">
             <div className="mx-auto mb-2.5 h-1 w-10 rounded-full bg-slate-300 sm:hidden" />
             <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
               <div className="min-w-0">

@@ -63,7 +63,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
   return (
     <div className="space-y-4 sm:space-y-6">
       {/* Header Summary */}
-      <section className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:gap-4 sm:p-6">
+      <section className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-rose-200/80 border-t-4 border-t-rose-800 bg-white p-4 shadow-xs sm:gap-4 sm:p-6">
         <div className="min-w-0 flex-1">
           <div className="text-xs font-medium text-rose-800">
             {user.assignments.map((a) => ROLE_LABELS[a.roleCode][language]).join(' · ')}
@@ -80,7 +80,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
             type="button"
             onClick={onRefresh}
             disabled={loading}
-            className="inline-flex min-h-[40px] shrink-0 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+            className="inline-flex min-h-[40px] shrink-0 items-center gap-2 rounded-lg border border-rose-200 bg-white px-3.5 text-xs font-medium text-rose-900 hover:bg-rose-50 disabled:opacity-60"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
             <span>{loading ? t.dashboard.refreshing : t.dashboard.refresh}</span>
@@ -90,13 +90,13 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
 
       {/* Single-elevation KPI Strip */}
       <section className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
-        <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
+        <div className="rounded-xl border border-rose-200/75 bg-white p-4 shadow-xs sm:p-5">
           <div className="text-xs font-medium text-slate-500">{t.dashboard.scopedAccounts}</div>
           <div className="mt-1.5 font-mono text-2xl font-semibold text-slate-900 tabular-nums sm:mt-2">
             {loading && scopedUsers.length === 0 ? '—' : scopedUsers.length}
           </div>
         </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
+        <div className="rounded-xl border border-rose-200/75 bg-white p-4 shadow-xs sm:p-5">
           <div className="text-xs font-medium text-slate-500">{t.dashboard.geographicUnits}</div>
           <div className="mt-1.5 font-mono text-2xl font-semibold text-slate-900 tabular-nums sm:mt-2">
             {loading && units.length === 0 ? '—' : units.length}
@@ -104,7 +104,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
         </div>
         {!isSuperAdminOnly ? (
           <>
-            <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
+            <div className="rounded-xl border border-rose-200/75 bg-white p-4 shadow-xs sm:p-5">
               <div className="text-xs font-medium text-slate-500">
                 {t.dashboard.pendingVerification}
               </div>
@@ -112,7 +112,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
                 {loading && projects.length === 0 ? '—' : submittedCount}
               </div>
             </div>
-            <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
+            <div className="rounded-xl border border-rose-200/75 bg-white p-4 shadow-xs sm:p-5">
               <div className="text-xs font-medium text-slate-500">
                 {t.dashboard.verifiedProposals}
               </div>
@@ -123,13 +123,13 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
           </>
         ) : (
           <>
-            <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
+            <div className="rounded-xl border border-rose-200/75 bg-white p-4 shadow-xs sm:p-5">
               <div className="text-xs font-medium text-slate-500">{t.dashboard.activeAccounts}</div>
               <div className="mt-1.5 font-mono text-2xl font-semibold text-emerald-700 tabular-nums sm:mt-2">
                 {loading && scopedUsers.length === 0 ? '—' : activeAccountsCount}
               </div>
             </div>
-            <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
+            <div className="rounded-xl border border-rose-200/75 bg-white p-4 shadow-xs sm:p-5">
               <div className="text-xs font-medium text-slate-500">
                 {t.dashboard.auditEventsLogged}
               </div>
@@ -143,8 +143,8 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
 
       {/* Authorized Next Actions & Recent Records */}
       <div className="grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-12">
-        <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-6 lg:col-span-7">
-          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+        <section className="rounded-xl border border-rose-200/80 bg-white p-4 shadow-xs sm:p-6 lg:col-span-7">
+          <div className="flex items-center justify-between border-b border-rose-100 pb-3">
             <h2 className="text-base font-semibold text-slate-900">
               {isSuperAdminOnly ? t.dashboard.recentAudit : t.dashboard.recentProposals}
             </h2>
@@ -220,8 +220,8 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
           )}
         </section>
 
-        <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-6 lg:col-span-5">
-          <h2 className="border-b border-slate-100 pb-3 text-base font-semibold text-slate-900">
+        <section className="rounded-xl border border-rose-200/80 bg-white p-4 shadow-xs sm:p-6 lg:col-span-5">
+          <h2 className="border-b border-rose-100 pb-3 text-base font-semibold text-slate-900">
             {isSuperAdminOnly ? t.dashboard.sysAdminSummary : t.dashboard.governanceScopeSummary}
           </h2>
           <dl className="mt-4 space-y-3 text-sm">
@@ -260,7 +260,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
             </div>
           </dl>
 
-          <div className="mt-5 flex flex-col gap-2 border-t border-slate-100 pt-4 sm:flex-row sm:flex-wrap">
+          <div className="mt-5 flex flex-col gap-2 border-t border-rose-100 pt-4 sm:flex-row sm:flex-wrap">
             {user.authorizedNavigation.includes('verification') && (
               <button
                 type="button"
@@ -274,7 +274,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigate('users')}
-                className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-4 text-xs font-semibold text-slate-800 hover:bg-slate-50 sm:w-auto"
+                className="min-h-[44px] w-full rounded-lg border border-rose-200 bg-white px-4 text-xs font-semibold text-rose-900 hover:bg-rose-50 sm:w-auto"
               >
                 {t.dashboard.manageScopedAccounts}
               </button>
@@ -283,7 +283,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigate('hierarchy')}
-                className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-4 text-xs font-semibold text-slate-800 hover:bg-slate-50 sm:w-auto"
+                className="min-h-[44px] w-full rounded-lg border border-rose-200 bg-white px-4 text-xs font-semibold text-rose-900 hover:bg-rose-50 sm:w-auto"
               >
                 {t.dashboard.inspectHierarchy}
               </button>

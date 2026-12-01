@@ -228,7 +228,7 @@ export const AccountAdministrationView: React.FC<AccountAdministrationViewProps>
 
       {/* Delegated Account Creation Form */}
       {creatableRoles.length > 0 && (
-        <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-6">
+        <section className="rounded-xl border border-rose-200/80 border-t-4 border-t-rose-800 bg-white p-4 shadow-xs sm:p-6">
           <div className="flex items-center gap-2">
             <UserPlus className="h-5 w-5 text-rose-800" />
             <h2 className="text-base font-semibold text-slate-900">{t.users.createHeading}</h2>
@@ -350,7 +350,7 @@ export const AccountAdministrationView: React.FC<AccountAdministrationViewProps>
 
       {/* District Coordinator Only: Alternate Vaddara President Appointment */}
       {isDistrictCoordinator && districtVaddaras.length > 0 && (
-        <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-6">
+        <section className="rounded-xl border border-rose-200/80 border-t-4 border-t-rose-800 bg-white p-4 shadow-xs sm:p-6">
           <div className="flex items-center gap-2">
             <ShieldAlert className="h-5 w-5 text-amber-700" />
             <h2 className="text-base font-semibold text-slate-900">
@@ -427,7 +427,7 @@ export const AccountAdministrationView: React.FC<AccountAdministrationViewProps>
       )}
 
       {/* Scoped User Directory */}
-      <section className="rounded-xl border border-slate-200 bg-white">
+      <section className="rounded-xl border border-rose-200/80 bg-white shadow-xs">
         <div className="border-b border-slate-200 px-4 py-3.5 sm:px-6 sm:py-4">
           <h2 className="text-base font-semibold text-slate-900">
             {t.users.directoryHeading} ({scopedUsers.length})
@@ -608,7 +608,7 @@ export const AccountAdministrationView: React.FC<AccountAdministrationViewProps>
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-0 backdrop-blur-xs sm:items-center sm:p-4">
           <form
             onSubmit={handleConfirmAccountAction}
-            className="w-full max-w-md rounded-t-3xl border border-slate-200 bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-xl sm:p-6"
+            className="w-full max-w-md rounded-t-3xl border border-rose-200/80 bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:rounded-xl sm:p-6"
           >
             <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-slate-300 sm:hidden" />
             <h3 className="text-base font-semibold text-slate-900">

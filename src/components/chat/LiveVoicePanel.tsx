@@ -453,7 +453,7 @@ export const LiveVoicePanel: React.FC<LiveVoicePanelProps> = ({
       aria-modal="true"
       aria-label={t.title}
     >
-      <div className="flex max-h-[92dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-3xl border border-slate-200 bg-white shadow-2xl sm:max-h-[88vh] sm:rounded-2xl">
+      <div className="flex max-h-[92dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-3xl border border-rose-200/80 border-t-4 border-t-rose-800 bg-white shadow-2xl sm:max-h-[88vh] sm:rounded-2xl">
         {/* Header */}
         <div className="border-b border-slate-200 bg-slate-900 px-4 pb-3.5 pt-2.5 text-white sm:px-5 sm:py-4">
           <div className="mx-auto mb-2.5 h-1 w-10 rounded-full bg-slate-600 sm:hidden" />
