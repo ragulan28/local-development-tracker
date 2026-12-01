@@ -4,11 +4,26 @@ This file provides essential architectural context, non-negotiable governance in
 
 ---
 
-## 1. Project Identity
+## 1. Project Identity & Product Vision
 
-- **Name**: **GramaVoice** (`metadata.json` — never rename)
-- **Purpose**: Multilingual (`en`, `ta`, `si`), mobile-first PWA for grassroots community development planning, conversational proposal intake, multi-tier hierarchical verification, and official document generation for Sri Lanka (NPP Sri Lanka brand theme).
-- **Stack**: React 19 + TypeScript + Tailwind CSS v4 + Vite 8 + VitePWA frontend; Node.js 22 + Express 4 + `ws` backend (`server.ts`); Drizzle ORM + embedded PGlite PostgreSQL (`./data/npp-postgres`, with Cloud SQL PG config in `src/db/drizzle.config.ts`); Google Gemini API (`@google/genai`); optional Firebase Auth bridge.
+- **Name**: **GramaVoice** (`metadata.json` — never rename) / Product concept: **NPP Development AI**
+- **Vision**: Make community development planning more accessible, structured, transparent, and data-driven through conversational AI, while keeping organizational decisions under authorized human control.
+- **Purpose**: An AI-powered, voice-first, multilingual (`en`, `ta`, `si`), mobile-first PWA designed to help authorized NPP organizational representatives identify community needs, collect development proposals, prioritize projects, consolidate development plans across tiers, and prepare official documents for government submission in Sri Lanka (NPP Sri Lanka brand theme).
+- **Canonical Feature Pillars (from Original Creation Brief)**:
+  1. **Voice-first AI assistant** — interact naturally through voice or text in Tamil, Sinhala, and English.
+  2. **AI-powered intelligence** — conversational intake, structured extraction, normalization, summarization, and document generation (originally envisioned with local LLMs/Ollama; implemented with server-side Google Gemini APIs behind `src/lib/ai/`).
+  3. **Community development proposals** — collect and structure community needs through AI-guided conversations.
+  4. **Smart project management** — manage proposals, supporting evidence/photos, locations, beneficiaries, doubts, and field events.
+  5. **Duplicate detection** — identify overlapping proposals using semantic similarity, geographic context, and structured data.
+  6. **Organizational governance** — role-based verification, review, appeals, and hierarchical authorization.
+  7. **Development plan consolidation** — consolidate community proposals through Vaddara, divisional, district, provincial, and national levels.
+  8. **Priority assessment** — clearly distinguish community priority, proposal readiness, and indicative project costs.
+  9. **Intelligent document generation** — generate proposals, official letters, development plans, reports, and funding requests strictly from actual project data and user instructions.
+  10. **Multilingual document support** — generate and translate documents in Tamil, Sinhala, and English.
+  11. **Government submission tracking** — record submitted proposals, reference numbers, and government responses.
+- **Implemented Stack vs. Original Concept Brief** *(do NOT introduce original-brief libraries that conflict with the implemented stack)*:
+  - **Implemented**: React 19 + TypeScript + Tailwind CSS v4 + Vite 8 + VitePWA frontend; Node.js 22 + Express 4 + `ws` backend (`server.ts`); Drizzle ORM + embedded PGlite PostgreSQL (`./data/npp-postgres`, with Cloud SQL PostgreSQL + `pgvector`/`PostGIS` config in `src/db/drizzle.config.ts`); custom HS256 JWT + optional Firebase Auth bridge; Google Gemini API (`@google/genai`); Docker & Cloud Run (`scripts/deploy.sh`).
+  - **Original brief equivalents (reference only)**: Next.js -> Express 4 + Vite 8 modular monolith; Prisma -> Drizzle ORM; Auth.js -> JWT + Firebase Auth bridge; Ollama -> Google Gemini (`src/lib/ai/`); shadcn/ui -> custom mobile-first Tailwind v4 components (`src/components/`).
 
 ---
 
@@ -83,7 +98,7 @@ This file provides essential architectural context, non-negotiable governance in
   - Keep form inputs at `>= 16px` on mobile (`< 640px`) to prevent iOS Safari auto-zoom.
   - Use stacked mobile cards alongside desktop tables, and bottom-sheet behavior for modals on small viewports.
 - **NPP Sri Lanka Brand Palette** (`src/index.css`):
-  - Primary crimson/magenta: `#8a0032` (`rose-700`), `#760227` (`rose-800`), `#56011d` (`rose-900`)
+  - Primary crimson/magenta: `#a3013d` (`rose-600`), `#9f003b` (`rose-700`), `#8a0032` (`rose-800`), `#760227` (`rose-900`), `#45030f` (`rose-950`), dusty rose `#d09091` (`rose-300`)
   - Surface tint: `#faf6f7` (`--color-brand-surface`)
   - Gradient utility: `.npp-brand-gradient`
   - Do not overwrite `/public/npp-logo.png` or PWA icon assets in `/public/`.
