@@ -1,9 +1,10 @@
-import { count, eq } from 'drizzle-orm';
+import { and, count, eq } from 'drizzle-orm';
 import { db, ensureDatabaseReady } from './index.ts';
 import {
   auditLogs,
   costEstimates,
   geographicUnits,
+  loginAttempts,
   priorityAssessments,
   projectDoubts,
   projectFieldEvents,
@@ -14,7 +15,15 @@ import {
   users,
   verificationDecisions,
 } from './schema.ts';
-import { hashPassword } from '../lib/auth/password.ts';
+import { hashPassword, verifyPassword } from '../lib/auth/password.ts';
+
+export function getEffectiveDemoPassword(): string {
+  const envPwd = process.env.DEMO_SEED_PASSWORD?.trim();
+  if (envPwd && !envPwd.startsWith('replace_with_')) {
+    return envPwd;
+  }
+  return 'NppDemo#2026';
+}
 
 export const DEMO_ACCOUNTS_METADATA = [
   {
@@ -112,6 +121,7 @@ export async function ensureDemoDataSeeded(): Promise<void> {
       await ensureDatabaseReady();
       await runSeedInternal();
       await migrateLegacyNallurDemoToKarainagar();
+      await ensureDemoAccountPasswordsSynced();
       await ensurePrimarySuperAdmin();
       await backfillDemoGsDivisions();
       await backfillDemoLifecycleSamples();
@@ -191,7 +201,7 @@ async function runSeedInternal(): Promise<void> {
     return;
   }
 
-  const demoPassword = process.env.DEMO_SEED_PASSWORD || 'NppDemo#2026';
+  const demoPassword = getEffectiveDemoPassword();
   const passwordHash = hashPassword(demoPassword);
 
   await db.transaction(async (tx) => {
@@ -920,7 +930,7 @@ async function migrateLegacyNallurDemoToKarainagar(): Promise<void> {
   } else if (karainagarNorthVad) {
     const [boardRole] = await db.select().from(roles).where(eq(roles.code, 'BOARD_MEMBER')).limit(1);
     if (boardRole) {
-      const demoPassword = process.env.DEMO_SEED_PASSWORD || 'NppDemo#2026';
+      const demoPassword = getEffectiveDemoPassword();
       const [created] = await db
         .insert(users)
         .values({
@@ -1101,6 +1111,40 @@ async function migrateLegacyNallurDemoToKarainagar(): Promise<void> {
       assessedByUserId: boardKarainagarNorthId,
       rationale: 'Critical fisheries livelihood and ambulance access lane; coastal drainage cross-section pending.',
     });
+  }
+}
+
+/**
+ * Keeps seeded demo accounts (`isDemo: true`) aligned with the current
+ * `getEffectiveDemoPassword()` so clicking any account in the demo directory
+ * always signs in reliably even if an older persisted database had a different
+ * seed password. Never modifies non-demo user accounts.
+ */
+async function ensureDemoAccountPasswordsSynced(): Promise<void> {
+  const demoPassword = getEffectiveDemoPassword();
+  const demoUsers = await db
+    .select({
+      id: users.id,
+      phoneNumber: users.phoneNumber,
+      passwordHash: users.passwordHash,
+    })
+    .from(users)
+    .where(eq(users.isDemo, true));
+
+  let sharedHash: string | null = null;
+  for (const row of demoUsers) {
+    if (!verifyPassword(demoPassword, row.passwordHash)) {
+      if (!sharedHash) {
+        sharedHash = hashPassword(demoPassword);
+      }
+      await db
+        .update(users)
+        .set({ passwordHash: sharedHash, updatedAt: new Date() })
+        .where(eq(users.id, row.id));
+      await db
+        .delete(loginAttempts)
+        .where(and(eq(loginAttempts.identifier, row.phoneNumber), eq(loginAttempts.succeeded, false)));
+    }
   }
 }
 

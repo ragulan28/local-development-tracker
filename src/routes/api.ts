@@ -70,7 +70,7 @@ import {
   listScopedUsers,
   toggleUserActiveStatus,
 } from '../modules/users/users.service.ts';
-import { DEMO_ACCOUNTS_METADATA, ensureDemoDataSeeded } from '../db/seed.ts';
+import { DEMO_ACCOUNTS_METADATA, ensureDemoDataSeeded, getEffectiveDemoPassword } from '../db/seed.ts';
 
 export const apiRouter = Router();
 
@@ -116,7 +116,7 @@ apiRouter.use(async (_req, res, next) => {
 apiRouter.get('/auth/demo-directory', (_req: Request, res: Response) => {
   res.json({
     isDemoEnvironment: true,
-    demoPasswordHint: 'NppDemo#2026',
+    demoPasswordHint: getEffectiveDemoPassword(),
     accounts: DEMO_ACCOUNTS_METADATA,
   });
 });
