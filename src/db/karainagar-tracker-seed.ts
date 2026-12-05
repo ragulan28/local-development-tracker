@@ -15,20 +15,24 @@ import {
 } from "./schema.ts";
 
 const KARAINAGAR_DIVISION_CODE = "LK-NP-JA-KR";
-const KARAINAGAR_DIV_WIDE_VADDARA_CODE = "LK-NP-JA-KR-DIV";
+const DEFAULT_KARAINAGAR_VADDARA_CODE = "LK-NP-JA-KR-V04"; // Karainagar Centre (division-wide fallback)
 const SOURCE_NAME = "NPP Development Plan Tracker (Karainagar)";
 
-const KARAINAGAR_GN_VADDARAS = [
-  { gn: "J/040", code: "LK-NP-JA-KR-J040", lat: 9.7365, lng: 79.8745 },
-  { gn: "J/041", code: "LK-NP-JA-KR-J041", lat: 9.7442, lng: 79.8762 },
-  { gn: "J/042", code: "LK-NP-JA-KR-J042", lat: 9.7468, lng: 79.8855 },
-  { gn: "J/043", code: "LK-NP-JA-KR-J043", lat: 9.7388, lng: 79.8925 },
-  { gn: "J/044", code: "LK-NP-JA-KR-J044", lat: 9.7312, lng: 79.8895 },
-  { gn: "J/045", code: "LK-NP-JA-KR-J045", lat: 9.7318, lng: 79.8812 },
-  { gn: "J/046", code: "LK-NP-JA-KR-J046", lat: 9.7515, lng: 79.8898 },
-  { gn: "J/047", code: "LK-NP-JA-KR-J047", lat: 9.7545, lng: 79.8825 },
-  { gn: "J/048", code: "LK-NP-JA-KR-J048", lat: 9.7418, lng: 79.8842 },
-] as const;
+/**
+ * Maps Karainagar GN divisions (J/040–J/048) to the 5 canonical Karainagar Vaddaras
+ * seeded in src/db/seed.ts (V01 East, V02 North, V03 South, V04 Centre, V05 West).
+ */
+const GN_TO_VADDARA_CODE: Record<string, string> = {
+  "J/040": "LK-NP-JA-KR-V05", // Karainagar West
+  "J/041": "LK-NP-JA-KR-V05", // Karainagar North-West
+  "J/042": "LK-NP-JA-KR-V01", // Karainagar East
+  "J/043": "LK-NP-JA-KR-V01", // Karainagar South-East
+  "J/044": "LK-NP-JA-KR-V03", // Karainagar South-West
+  "J/045": "LK-NP-JA-KR-V03", // Karainagar South
+  "J/046": "LK-NP-JA-KR-V02", // Karainagar North-East
+  "J/047": "LK-NP-JA-KR-V02", // Karainagar North
+  "J/048": "LK-NP-JA-KR-V04", // Karainagar Centre
+};
 
 function mapTrackerCategory(rec: KarainagarTrackerRecord): string {
   const tagsLower = rec.tags.map((t) => t.toLowerCase());
@@ -80,12 +84,13 @@ function resolveKarainagarLocation(location: string): {
     );
     const primaryGn = normalizedGns[0];
     return {
-      vaddaraCode: `${KARAINAGAR_DIVISION_CODE}-${primaryGn.replace("/", "")}`,
+      vaddaraCode:
+        GN_TO_VADDARA_CODE[primaryGn] ?? DEFAULT_KARAINAGAR_VADDARA_CODE,
       gsDivision: `${normalizedGns.join(" & ")} Karainagar`,
     };
   }
   return {
-    vaddaraCode: KARAINAGAR_DIV_WIDE_VADDARA_CODE,
+    vaddaraCode: DEFAULT_KARAINAGAR_VADDARA_CODE,
     gsDivision: null,
   };
 }
@@ -180,43 +185,14 @@ export async function ensureKarainagarTrackerSeeded(): Promise<void> {
 
     if (!karainagarDiv) return;
 
-    const vaddaraRows = [
-      ...KARAINAGAR_GN_VADDARAS.map((v) => ({
-        code: v.code,
-        level: "VADDARA",
-        nameEn: `Karainagar ${v.gn} Vaddara`,
-        nameTa: `காரைநகர் ${v.gn} வட்டாரம்`,
-        nameSi: `කරෙයිනගර් ${v.gn} වට්ටාරම`,
-        parentId: karainagarDiv.id,
-        lineagePath: `/LK/LK-NP/LK-NP-JA/${KARAINAGAR_DIVISION_CODE}/${v.code}/`,
-        latitude: v.lat,
-        longitude: v.lng,
-        isDemo: false,
-      })),
-      {
-        code: KARAINAGAR_DIV_WIDE_VADDARA_CODE,
-        level: "VADDARA",
-        nameEn: "Karainagar Division-Wide Vaddara",
-        nameTa: "காரைநகர் பிரதேச பொது வட்டாரம்",
-        nameSi: "කරෙයිනගර් කොට්ඨාස පොදු වට්ටාරම",
-        parentId: karainagarDiv.id,
-        lineagePath: `/LK/LK-NP/LK-NP-JA/${KARAINAGAR_DIVISION_CODE}/${KARAINAGAR_DIV_WIDE_VADDARA_CODE}/`,
-        latitude: 9.74,
-        longitude: 79.8833,
-        isDemo: false,
-      },
-    ];
-
-    await tx.insert(geographicUnits).values(vaddaraRows).onConflictDoNothing();
-
     const karainagarUnits = await tx
       .select({ id: geographicUnits.id, code: geographicUnits.code })
       .from(geographicUnits)
       .where(eq(geographicUnits.parentId, karainagarDiv.id));
     const vaddaraIdByCode = new Map(karainagarUnits.map((u) => [u.code, u.id]));
-    const defaultVaddaraId = vaddaraIdByCode.get(
-      KARAINAGAR_DIV_WIDE_VADDARA_CODE,
-    );
+    const defaultVaddaraId =
+      vaddaraIdByCode.get(DEFAULT_KARAINAGAR_VADDARA_CODE) ??
+      karainagarUnits[0]?.id;
     if (!defaultVaddaraId) return;
 
     for (const rec of pendingRecords) {

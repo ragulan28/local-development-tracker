@@ -819,18 +819,38 @@ async function migrateLegacyNallurDemoToKarainagar(): Promise<void> {
     .limit(1);
 
   if (legacyDiv) {
-    await db
-      .update(geographicUnits)
-      .set({
-        code: "LK-NP-JA-KR",
-        nameEn: "Karainagar Division",
-        nameTa: "காரைநகர் பிரதேசம்",
-        nameSi: "කරෙයිනගර් කොට්ඨාසය",
-        lineagePath: "/LK/LK-NP/LK-NP-JA/LK-NP-JA-KR/",
-        latitude: 9.7445,
-        longitude: 79.8832,
-      })
-      .where(eq(geographicUnits.id, legacyDiv.id));
+    const [existingKrDiv] = await db
+      .select()
+      .from(geographicUnits)
+      .where(eq(geographicUnits.code, "LK-NP-JA-KR"))
+      .limit(1);
+
+    if (existingKrDiv) {
+      await db
+        .update(geographicUnits)
+        .set({ parentId: existingKrDiv.id })
+        .where(eq(geographicUnits.parentId, legacyDiv.id));
+      await db
+        .update(userRoleAssignments)
+        .set({ geographicUnitId: existingKrDiv.id })
+        .where(eq(userRoleAssignments.geographicUnitId, legacyDiv.id));
+      await db
+        .delete(geographicUnits)
+        .where(eq(geographicUnits.id, legacyDiv.id));
+    } else {
+      await db
+        .update(geographicUnits)
+        .set({
+          code: "LK-NP-JA-KR",
+          nameEn: "Karainagar Division",
+          nameTa: "காரைநகர் பிரதேசம்",
+          nameSi: "කරෙයිනගර් කොට්ඨාසය",
+          lineagePath: "/LK/LK-NP/LK-NP-JA/LK-NP-JA-KR/",
+          latitude: 9.7445,
+          longitude: 79.8832,
+        })
+        .where(eq(geographicUnits.id, legacyDiv.id));
+    }
   }
 
   const [legacyV01] = await db
