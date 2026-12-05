@@ -15,6 +15,7 @@ import {
   verificationDecisions,
 } from './schema.ts';
 import { hashPassword } from '../lib/auth/password.ts';
+import { ensureKarainagarTrackerSeeded } from './karainagar-tracker-seed.ts';
 
 export const DEMO_ACCOUNTS_METADATA = [
   {
@@ -100,6 +101,7 @@ export async function ensureDemoDataSeeded(): Promise<void> {
       await backfillDemoGsDivisions();
       await backfillDemoLifecycleSamples();
       await backfillDemoTranslations();
+      await ensureKarainagarTrackerSeeded();
     })().catch((err) => {
       seedPromise = null;
       throw err;
